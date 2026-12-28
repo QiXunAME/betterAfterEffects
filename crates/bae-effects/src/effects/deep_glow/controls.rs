@@ -59,63 +59,118 @@ enum Kind {
 
 use Kind::{Layer, Menu, Number, Switch};
 
-const CONTROLS: &[(Control, &str, Kind)] = &[
-    (Control::Radius, "Radius", Number),
-    (Control::Exposure, "Exposure", Number),
-    (Control::Mode, "Glow Mode", Menu(&[("Exponential", 1)])),
+const CONTROLS: &[(Control, &[&str], Kind)] = &[
+    (Control::Radius, &["Radius", "半径"], Number),
+    (Control::Exposure, &["Exposure", "曝光"], Number),
+    (
+        Control::Mode,
+        &["Glow Mode", "辉光模式"],
+        Menu(&[("Exponential", 1), ("指数", 1)]),
+    ),
     (
         Control::Blend,
-        "Blend Mode",
-        Menu(&[("Screen", 1), ("Add", 2)]),
+        &["Blend Mode", "混合模式"],
+        Menu(&[
+            ("Screen", 1),
+            ("Add", 2),
+            ("滤色", 1),
+            ("屏幕", 1),
+            ("添加", 2),
+        ]),
     ),
     (
         Control::By,
-        "Threshold Mode",
+        &["Threshold Mode", "阈值模式"],
         // (1.0.2 calls the first one so, and has Saturation too.)
         Menu(&[
             ("Chrominance", 1),
             ("Standard (Per Channel)", 1),
             ("Luminance", 2),
+            ("色度", 1),
+            ("亮度", 2),
         ]),
     ),
-    (Control::Threshold, "Threshold", Number),
-    (Control::Soft, "Threshold Smooth", Number),
-    (Control::Saturation, "Saturation Bias", Number),
-    (Control::MaskLayer, "Mask Layer", Layer),
-    (Control::AutoGamma, "Auto Detect Gamma", Switch),
-    (Control::Gamma, "Gamma Correction", Number),
-    (Control::Aspect, "Aspect Ratio", Number),
-    (Control::Angled, "Enable Angle", Switch),
-    (Control::Angle, "Aspect Angle", Number),
-    (Control::Moved, "Enable Pixel Aberration", Switch),
+    (Control::Threshold, &["Threshold", "阈值"], Number),
+    (
+        Control::Soft,
+        &["Threshold Smooth", "阈值平滑度", "阈值平滑"],
+        Number,
+    ),
+    (Control::Saturation, &["Saturation Bias", "饱和偏差"], Number),
+    (
+        Control::MaskLayer,
+        &["Mask Layer", "遮罩图层", "图层"],
+        Layer,
+    ),
+    (
+        Control::AutoGamma,
+        &["Auto Detect Gamma", "自动检测伽玛", "自动检测Gamma"],
+        Switch,
+    ),
+    (Control::Gamma, &["Gamma Correction", "伽马校正"], Number),
+    (Control::Aspect, &["Aspect Ratio", "长宽比", "宽高比"], Number),
+    (Control::Angled, &["Enable Angle", "启用角度"], Switch),
+    (Control::Angle, &["Aspect Angle", "纵横角度", "视角"], Number),
+    (
+        Control::Moved,
+        &["Enable Pixel Aberration", "启用像素像差"],
+        Switch,
+    ),
     (
         Control::MovedChannels,
-        "Aberration Channels",
-        Menu(&[("Red & Green", 1), ("Red & Blue", 2), ("Green & Blue", 3)]),
+        &["Aberration Channels", "像差通道", "通道"],
+        Menu(&[
+            ("Red & Green", 1),
+            ("Red & Blue", 2),
+            ("Green & Blue", 3),
+            ("红与绿", 1),
+            ("红与蓝", 2),
+            ("绿与蓝", 3),
+        ]),
     ),
-    (Control::MovedBy, "Pixel Offset", Number),
-    (Control::Widths, "Enable Glow Aberration", Switch),
-    (Control::WidthRed, "Multiply Red", Number),
-    (Control::WidthGreen, "Multiply Green", Number),
-    (Control::WidthBlue, "Multiply Blue", Number),
+    (Control::MovedBy, &["Pixel Offset", "像素偏移"], Number),
+    (
+        Control::Widths,
+        &["Enable Glow Aberration", "启用辉光像差"],
+        Switch,
+    ),
+    (Control::WidthRed, &["Multiply Red", "红色倍增"], Number),
+    (Control::WidthGreen, &["Multiply Green", "绿色倍增"], Number),
+    (Control::WidthBlue, &["Multiply Blue", "蓝色倍增"], Number),
     (
         Control::Tint,
-        "Tint Mode",
-        Menu(&[("Off", 1), ("Monocolor", 3), ("Duocolor", 4)]),
+        &["Tint Mode", "着色模式"],
+        Menu(&[
+            ("Off", 1),
+            ("Monocolor", 3),
+            ("Duocolor", 4),
+            ("关闭", 1),
+            ("单色", 3),
+            ("双色", 4),
+        ]),
     ),
     (
         Control::TintBlend,
-        "Tint Blend Mode",
-        Menu(&[("Multiply", 1), ("Overlay", 2), ("Soft Light", 3)]),
+        &["Tint Blend Mode", "着色混合模式"],
+        Menu(&[
+            ("Multiply", 1),
+            ("Overlay", 2),
+            ("Soft Light", 3),
+            ("相乘", 1),
+            ("正片叠底", 1),
+            ("叠加", 2),
+            ("柔光", 3),
+        ]),
     ),
-    (Control::Color, "Color", Kind::Color),
-    (Control::Outer, "Color Outer", Kind::Color),
-    (Control::TintStrength, "Tint Strength", Number),
+    (Control::Color, &["Color", "颜色"], Kind::Color),
+    (Control::Outer, &["Color Outer", "外部颜色"], Kind::Color),
+    (Control::TintStrength, &["Tint Strength", "着色强度"], Number),
     (
         Control::Tone,
-        "Operation",
+        &["Operation", "操作"],
         Menu(&[
             ("None", 0),
+            ("无", 0),
             ("ACES Filmic", 3),
             ("Filmic", 4),
             ("Hable Filmic", 5),
@@ -123,11 +178,11 @@ const CONTROLS: &[(Control, &str, Kind)] = &[
             ("Reinhard 2", 7),
         ]),
     ),
-    (Control::ToneMix, "Mix", Number),
-    (Control::Dirt, "Texture", Layer),
+    (Control::ToneMix, &["Mix"], Number),
+    (Control::Dirt, &["Texture", "纹理"], Layer),
     (
         Control::Quality,
-        "Quality Preset",
+        &["Quality Preset", "质量预设"],
         Menu(&[
             ("Draft", 0),
             ("Low", 1),
@@ -136,16 +191,38 @@ const CONTROLS: &[(Control, &str, Kind)] = &[
             ("High", 4),
             ("Extreme", 5),
             ("Custom", 6),
+            ("草稿", 0),
+            ("低", 1),
+            ("中", 2),
+            ("标准", 3),
+            ("高", 4),
+            ("极端", 5),
+            ("自定义", 6),
         ]),
     ),
     (
         Control::View,
-        "View",
-        Menu(&[("Final Result", 1), ("Glow Input", 2)]),
+        &["View", "视图", "查看"],
+        Menu(&[
+            ("Final Result", 1),
+            ("Glow Input", 2),
+            ("最终结果", 1),
+            ("最终渲染", 1),
+            ("辉光输入", 2),
+            ("发光输入", 2),
+        ]),
     ),
-    (Control::DebugView, "Debug View", Menu(&[("None", 0)])),
-    (Control::SourceOpacity, "Source Opacity", Number),
-    (Control::Unmult, "Unmult", Switch),
+    (
+        Control::DebugView,
+        &["Debug View", "调试视图"],
+        Menu(&[("None", 0), ("无", 0)]),
+    ),
+    (
+        Control::SourceOpacity,
+        &["Source Opacity", "源透明度", "源不透明度"],
+        Number,
+    ),
+    (Control::Unmult, &["Unmult", "取消", "去黑背景"], Switch),
 ];
 
 /// Controls that change nothing BAE draws, whatever they are set to: they are for what
@@ -154,30 +231,54 @@ const CONTROLS: &[(Control, &str, Kind)] = &[
 const NO_MATTER: &[&str] = &[
     // For Lens Iris.
     "Iris Layer",
+    "虹膜图层",
     "Iris Sampling Quality",
+    "虹膜采样质量",
     "Iris Iterations",
+    "虹膜迭代",
     "Radii Easing",
+    "半径缓和",
     "Iris Sample Quality",
     "Iris Cull Small Values",
     "Quality Preset Iris",
+    "质量预设光圈",
     "View Iris",
     // For a mask layer, and the texture of the lens dirt.
     "Mask Mode",
+    "遮罩模式",
     "Mask Invert",
+    "反转遮罩",
+    "反转",
     "Opacity",
+    "透明度",
     "Inherit Glow Color",
+    "继承发光颜色",
     "Matte Exposure",
+    "蒙版曝光",
     "Matte Gamma",
+    "蒙版伽玛",
     "Repeat Edges",
+    "重复边缘",
     // How it computes. (The first three are for the quality Custom, which has the look
     // of what they start at.)
     "Resolution",
+    "消除",
+    "下采样",
     "Steps Multiplier",
+    "步数乘数",
+    "步骤倍增器",
     "Glow Iterations",
+    "辉光迭代",
+    "发光迭代",
     "Half Float",
+    "半浮动",
     "Render Quality (Quantization)",
     "Buffer Expansion Mode",
+    "缓冲区扩展模式",
+    "缓冲区扩展",
     "Aux Buffer Expansion",
+    "辅助缓冲区扩展",
+    "辅助扩展",
     "Simplified Exposure",
     "Pre Proc Solid Fill",
     "Left",
@@ -276,14 +377,14 @@ impl Controls {
             // (2 has two of it: the one with the iris in it is for Lens Iris.)
             let for_iris = |p: &EffectParamDef| {
                 matches!(&p.kind, ParamKind::Popup { options }
-                    if options.iter().any(|o| o == "View Iris"))
+                    if options.iter().any(|o| o == "View Iris" || o.contains("查看光圈")))
             };
             let views = plugin.params.iter().filter(|q| q.name == p.name).count();
             if NO_MATTER.contains(&p.name.as_str()) || (views > 1 && for_iris(p)) {
                 continue;
             }
-            let known = CONTROLS.iter().find(|(control, name, kind)| {
-                *name == p.name
+            let known = CONTROLS.iter().find(|(control, names, kind)| {
+                names.contains(&p.name.as_str())
                     && found.iter().all(|f| f.control != *control)
                     && matches!(
                         (kind, &p.kind),
@@ -559,5 +660,37 @@ pub(super) mod tests {
         assert!(!menu(&[1, 3]), "the plug-in from the first frame on");
         assert!(!glow.draws(&[], &[keys(9, &[], Some("1"))]));
         assert!(glow.deciding.contains(&9) && !glow.deciding.contains(&7));
+    }
+
+    #[test]
+    fn chinese_localized_deep_glow_controls_are_recognized() {
+        let effect = plugin(vec![
+            param(1, "Deep Glow 2 v1.1.1", ParamKind::Display, None),
+            menu(103, "辉光模式", &["指数", "镜头光圈"], 1),
+            menu(24, "混合模式", &["滤色", "添加"], 1),
+            slider(17, "半径", 1000.0),
+            slider(18, "曝光", 1.0),
+            menu(48, "质量预设", &["草稿", "低", "中", "标准", "高", "极端"], 3),
+            menu(53, "视图", &["最终结果", "辉光输入", "V查看光圈"], 1),
+            menu(135, "视图", &["最终结果", "辉光输入", "镜头污垢输入"], 1),
+            param(55, "取消", ParamKind::Checkbox, Some(Value::Bool(true))),
+            param(105, "虹膜图层", ParamKind::Layer, None),
+        ]);
+        let glow = Controls::of(&effect).unwrap();
+        let values = [
+            (17, Value::Float(184.0)),
+            (18, Value::Float(0.37)),
+            (24, Value::Int(2)),
+            (48, Value::Int(3)),
+            (135, Value::Int(1)),
+            (105, Value::PrimRef("/comp/layers/a".parse().unwrap())),
+        ];
+        assert!(glow.draws(&values, &[]));
+        let value = |id| values.iter().find(|v| v.0 == id).map(|v| &v.1);
+        assert_eq!(glow.choice(Control::Blend, value), Some(2));
+        assert_eq!(glow.choice(Control::Quality, value), Some(2));
+        assert_eq!(glow.choice(Control::View, value), Some(1));
+        // Unsupported Lens Iris mode still falls back to the plug-in.
+        assert!(!glow.draws(&[(103, Value::Int(2))], &[]));
     }
 }
