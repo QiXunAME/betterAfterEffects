@@ -508,8 +508,16 @@ pub(super) fn bottom_bar(
         crate::dialogs::go_to_time(cx, session);
     }
     divider(ui);
-    // The 3D controls at the right, only in a comp with 3D layers (AE 26).
-    if v.has_3d_layers(cx.stage, &info.path) {
+    // View layout (always available) and 3D view popup (when 3D layers exist or
+    // multiple views are active).
+    {
+        let has_3d = v.has_3d_layers(cx.stage, &info.path);
+        let n = session
+            .lock()
+            .views3d
+            .get(&info.path)
+            .map_or(1, super::view3d::Views::layout);
+        let show_3d = has_3d || n > 1;
         let rest = ui.available_rect_before_wrap();
         let mut right = ui.new_child(
             egui::UiBuilder::new()
@@ -519,12 +527,8 @@ pub(super) fn bottom_bar(
         let ui = &mut right;
         ui.spacing_mut().item_spacing.x = 6.0;
         // Select view layout (AE hides bar controls that do not fit).
-        if ui.available_width() > 170.0 {
-            let n = session
-                .lock()
-                .views3d
-                .get(&info.path)
-                .map_or(1, super::view3d::Views::layout);
+        let layout_min_width = if show_3d { 170.0 } else { 76.0 };
+        if ui.available_width() > layout_min_width {
             let layouts = [(1, "1 View"), (2, "2 Views"), (4, "4 Views")];
             let shown = layouts
                 .iter()
@@ -551,44 +555,46 @@ pub(super) fn bottom_bar(
         }
         // 3D View popup: Active Camera, Default, the six orthographic views, the
         // custom views, then the reset line (AE's View ▸ Switch 3D View).
-        let current = session
-            .lock()
-            .views3d
-            .get(&info.path)
-            .map_or(View3d::Active, |v| v.current);
-        let resp = field(ui, tr(current.title()), 100.0).on_hover_text(tr("3D View Popup"));
-        common::popup_menu(&resp, &mut |ui| {
-            for (i, view) in View3d::ALL.into_iter().enumerate() {
-                // Separators after Active Camera, Default and Bottom.
-                if matches!(i, 1 | 2 | 8) {
-                    ui.separator();
+        if show_3d {
+            let current = session
+                .lock()
+                .views3d
+                .get(&info.path)
+                .map_or(View3d::Active, |v| v.current);
+            let resp = field(ui, tr(current.title()), 100.0).on_hover_text(tr("3D View Popup"));
+            common::popup_menu(&resp, &mut |ui| {
+                for (i, view) in View3d::ALL.into_iter().enumerate() {
+                    // Separators after Active Camera, Default and Bottom.
+                    if matches!(i, 1 | 2 | 8) {
+                        ui.separator();
+                    }
+                    let title = match view {
+                        View3d::Active => active_title(camera_name),
+                        other => tr(other.title()).to_owned(),
+                    };
+                    if ui.radio(current == view, title).clicked() {
+                        cx.invoke_with(
+                            super::view3d::ids::SWITCH,
+                            serde_json::json!({ "view": view.key() }),
+                        );
+                        ui.close();
+                    }
                 }
-                let title = match view {
-                    View3d::Active => active_title(camera_name),
-                    other => tr(other.title()).to_owned(),
-                };
-                if ui.radio(current == view, title).clicked() {
-                    cx.invoke_with(
-                        super::view3d::ids::SWITCH,
-                        serde_json::json!({ "view": view.key() }),
-                    );
+                ui.separator();
+                if ui.button(reset_title(current, camera_name)).clicked() {
+                    cx.invoke(super::view3d::ids::RESET);
                     ui.close();
                 }
-            }
-            ui.separator();
-            if ui.button(reset_title(current, camera_name)).clicked() {
-                cx.invoke(super::view3d::ids::RESET);
-                ui.close();
-            }
-            // AE: the active camera layer's settings ("Camera 1 Settings...").
-            if current == View3d::Active
-                && let Some((name, layer)) = camera
-                && ui.button(settings_title(name)).clicked()
-            {
-                crate::dialogs::layer_settings(cx, session, layer);
-                ui.close();
-            }
-        });
+                // AE: the active camera layer's settings ("Camera 1 Settings...").
+                if current == View3d::Active
+                    && let Some((name, layer)) = camera
+                    && ui.button(settings_title(name)).clicked()
+                {
+                    crate::dialogs::layer_settings(cx, session, layer);
+                    ui.close();
+                }
+            });
+        }
     }
     // BAE's own hint (no GPU): only when it fits.
     if !v.on_gpu && ui.available_width() > 120.0 {
