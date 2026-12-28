@@ -695,7 +695,7 @@ impl TimelinePanel {
                     color::TEXT,
                 );
                 self.waveforms.draw(
-                    ui,
+                    graph_ui,
                     stage,
                     layer,
                     axis,
