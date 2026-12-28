@@ -213,15 +213,20 @@ impl Frame {
     }
 }
 
-/// The extension folders: CEP's, or for a relocated BAE (`BAE_HOME`, tests)
-/// `<data>/CEP/extensions` only.
+/// The extension folders: CEP's system and user folders, plus
+/// `<data>/CEP/extensions` in portable mode (`BAE_HOME`). Tests stay isolated
+/// to `<data>/CEP/extensions`.
 fn folders(dirs: &AppDirs) -> Vec<PathBuf> {
-    if dirs.portable {
+    if cfg!(test) && dirs.portable {
         return vec![dirs.data.join("CEP/extensions")];
     }
     let home = std::env::home_dir().unwrap_or_default();
     let app_data = std::env::var_os("APPDATA").map(PathBuf::from);
-    bae_cep::discover::folders(&home, app_data.as_deref())
+    let mut out = bae_cep::discover::folders(&home, app_data.as_deref());
+    if dirs.portable {
+        out.push(dirs.data.join("CEP/extensions"));
+    }
+    out
 }
 
 /// The locale menu names are read in.
