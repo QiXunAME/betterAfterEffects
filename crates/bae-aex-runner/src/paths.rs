@@ -279,13 +279,15 @@ unsafe extern "C" fn vertex_info(
     {
         Some(w) => {
             let [x, y, in_x, in_y, out_x, out_y] = m.vertices[w % n];
+            // PF_PathVertex stores absolute layer-space tangent positions,
+            // unlike AEGP_MaskVertex (which stores offsets relative to (x, y)).
             *out = ae::PF_PathVertex {
                 x,
                 y,
-                tan_in_x: in_x,
-                tan_in_y: in_y,
-                tan_out_x: out_x,
-                tan_out_y: out_y,
+                tan_in_x: x + in_x,
+                tan_in_y: y + in_y,
+                tan_out_x: x + out_x,
+                tan_out_y: y + out_y,
             };
             ok()
         }
@@ -602,6 +604,17 @@ mod tests {
             let mut v: ae::PF_PathVertex = std::mem::zeroed();
             assert_eq!(vertex_info(fx, path, 4, &mut v), ok());
             assert_eq!((v.x, v.y), (0.0, 0.0));
+            // Tangents in PF_PathVertex are absolute layer-space coordinates.
+            assert_eq!(vertex_info(fx, path, 1, &mut v), ok());
+            assert_eq!(
+                (v.x, v.y, v.tan_in_x, v.tan_in_y, v.tan_out_x, v.tan_out_y),
+                (10.0, 0.0, 10.0, 0.0, 15.0, 0.0)
+            );
+            assert_eq!(vertex_info(fx, path, 2, &mut v), ok());
+            assert_eq!(
+                (v.x, v.y, v.tan_in_x, v.tan_in_y, v.tan_out_x, v.tan_out_y),
+                (10.0, 10.0, 15.0, 10.0, 10.0, 10.0)
+            );
             assert_eq!(vertex_info(fx, path, 5, &mut v), bad());
             let mut prep: ae::PF_PathSegPrepPtr = std::ptr::null_mut();
             assert_eq!(prepare_seg_length(fx, path, 0, 50, &mut prep), ok());
