@@ -29,11 +29,12 @@ impl ExportAudio {
         };
         let rate = job.settings.audio.rate.max(1);
         Self {
-            mix: AudioMix::with_solo(
+            mix: AudioMix::with_switches(
                 job.stage,
                 job.comp,
                 &|a| evaluator.footage_file(a),
                 evaluator.solo_counts(),
+                evaluator.guides_count(),
             ),
             times: job.times.iter().map(|&(_, t)| t).collect(),
             frame_duration: job.rate.frame_duration(),

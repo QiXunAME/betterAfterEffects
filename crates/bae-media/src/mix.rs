@@ -149,6 +149,13 @@ pub fn may_differ(stage: &Stage, since: u64) -> bool {
     })
 }
 
+#[derive(Clone, Copy)]
+struct MixOptions<'a> {
+    place: Place<'a>,
+    solo: bool,
+    guides: bool,
+}
+
 impl AudioMix {
     /// [`AudioMix::with_files`] of footage that is where it was imported from.
     pub fn from_stage(stage: &Stage, comp: &PrimPath) -> Self {
@@ -165,7 +172,21 @@ impl AudioMix {
     /// [`AudioMix::with_files`]; without `solo` as if no layer were soloed, in the
     /// nested comps either (Render Settings ▸ Solo Switches: All Off).
     pub fn with_solo(stage: &Stage, comp: &PrimPath, place: Place<'_>, solo: bool) -> Self {
-        Self::nested(stage, comp, &[], (place, solo), &mut Vec::new())
+        Self::with_switches(stage, comp, place, solo, true)
+    }
+
+    /// [`AudioMix::with_solo`]; without `guides`, top-level guide layers are
+    /// silent as well (Render Settings ▸ Guide Layers: All Off). Guide layers
+    /// inside nested comps are always silent, matching AE.
+    pub fn with_switches(
+        stage: &Stage,
+        comp: &PrimPath,
+        place: Place<'_>,
+        solo: bool,
+        guides: bool,
+    ) -> Self {
+        let opts = MixOptions { place, solo, guides };
+        Self::nested(stage, comp, &[], opts, &mut Vec::new())
     }
 
     /// [`AudioMix::with_files`] of a comp inside those of `outer`; `media`:
@@ -174,7 +195,7 @@ impl AudioMix {
         stage: &Stage,
         comp: &PrimPath,
         media: &[(PrimPath, PrimPath)],
-        (place, solo): (Place<'_>, bool),
+        opts: MixOptions<'_>,
         outer: &mut Vec<PrimPath>,
     ) -> Self {
         // A comp in itself (a broken project) is silent there.
@@ -182,7 +203,7 @@ impl AudioMix {
             return Self::default();
         }
         outer.push(comp.clone());
-        let mix = Self::layers_of(stage, comp, media, (place, solo), outer);
+        let mix = Self::layers_of(stage, comp, media, opts, outer);
         outer.pop();
         mix
     }
@@ -191,7 +212,7 @@ impl AudioMix {
         stage: &Stage,
         comp: &PrimPath,
         media: &[(PrimPath, PrimPath)],
-        (place, solo): (Place<'_>, bool),
+        opts: MixOptions<'_>,
         outer: &mut Vec<PrimPath>,
     ) -> Self {
         let layers = stage.children(&comp.child("layers").expect("valid name"));
@@ -209,6 +230,9 @@ impl AudioMix {
                 if !flag(l, "audio_enabled", true) {
                     return None;
                 }
+                if flag(l, "guide", false) && (outer.len() > 1 || !opts.guides) {
+                    return None;
+                }
                 let effects = crate::audio_fx::Rack::read(stage, l);
                 let shown = media.iter().find(|(at, _)| at == l).map(|(_, item)| item);
                 let footage = match shown {
@@ -218,7 +242,7 @@ impl AudioMix {
                 let input = if effects.generates {
                     Input::Silence
                 } else if let Some(asset) = footage {
-                    let file = place(&asset).or_else(|| imported_from(&asset))?;
+                    let file = (opts.place)(&asset).or_else(|| imported_from(&asset))?;
                     Input::File(Footage::new(file, &asset))
                 } else {
                     let source = match shown {
@@ -228,7 +252,7 @@ impl AudioMix {
                     // A layer further out goes first: its comp can publish media of a
                     // comp further in.
                     let inner = [media.to_vec(), essential::media_shown(stage, l)].concat();
-                    let mix = Self::nested(stage, &source, &inner, (place, solo), outer);
+                    let mix = Self::nested(stage, &source, &inner, opts, outer);
                     if mix.is_empty() {
                         return None;
                     }
@@ -243,7 +267,7 @@ impl AudioMix {
                     .attr("audio:levels")
                     .and_then(|s| bae_anim::curve_of(&view, "audio:levels", s));
                 Some((
-                    solo && flag(l, "solo", false),
+                    opts.solo && flag(l, "solo", false),
                     Track {
                         input,
                         kernel: None,
@@ -696,4 +720,70 @@ fn solos_count_unless_told_not_to() {
     let out = PrimPath::new("/out").unwrap();
     let mix = |solo| heard(&AudioMix::with_solo(&stage, &out, &|_| None, solo));
     assert_eq!([mix(true), mix(false)], [2, 4]);
+}
+
+/// Guide layers inside nested precomps are always silent (matching AE, e.g.
+/// Universal Audio reference tracks); top-level guide layers are heard in
+/// preview (`guides: true`) and silent when `guides: false` (export).
+#[test]
+fn nested_guide_layers_are_silent() {
+    use bae_model::{AuthorId, CommandRegistry};
+    use serde_json::json;
+    let mut stage = Stage::new();
+    let reg = CommandRegistry::with_builtins();
+    let user = AuthorId::new("user:test").unwrap();
+    let mut run = |id: &str, params| {
+        reg.execute(&mut stage, &user, id, params).unwrap();
+    };
+    for comp in ["/in", "/out"] {
+        run("prim.create", json!({"path": comp, "prim_type": "Comp"}));
+        let layers = format!("{comp}/layers");
+        run(
+            "prim.create",
+            json!({"path": layers, "prim_type": "Folder"}),
+        );
+        for (name, guide) in [("normal", false), ("guide_audio", true)] {
+            let layer = format!("{comp}/layers/{name}");
+            for (path, ty) in [
+                (layer.clone(), "Layer"),
+                (format!("{layer}/effects"), "Folder"),
+                (format!("{layer}/effects/tone"), "Effect"),
+            ] {
+                run("prim.create", json!({"path": path, "prim_type": ty}));
+            }
+            let tone = Value::String("ADBE Aud Tone".into());
+            for (path, attr, value) in [
+                (format!("{layer}/effects/tone"), "match_name", tone),
+                (layer.clone(), "guide", Value::Bool(guide)),
+            ] {
+                run(
+                    "attr.set",
+                    json!({"path": path, "attr": attr, "value": value}),
+                );
+            }
+        }
+    }
+    let pre = "/out/layers/pre";
+    run("prim.create", json!({"path": pre, "prim_type": "Layer"}));
+    for (attr, value) in [
+        ("kind", Value::Enum("pre_comp".into())),
+        ("source", Value::PrimRef(PrimPath::new("/in").unwrap())),
+    ] {
+        run(
+            "attr.set",
+            json!({"path": pre, "attr": attr, "value": value}),
+        );
+    }
+    fn heard(mix: &AudioMix) -> usize {
+        let of = |t: &Track| match &t.input {
+            Input::Comp(nested) => heard(&nested.mix),
+            _ => 1,
+        };
+        mix.tracks.iter().map(of).sum()
+    }
+    let out = PrimPath::new("/out").unwrap();
+    // Preview (`guides: true`): out/normal + out/guide_audio + in/normal (3); in/guide_audio skipped.
+    // Export (`guides: false`): out/normal + in/normal (2); both guide layers skipped.
+    let mix = |guides| heard(&AudioMix::with_switches(&stage, &out, &|_| None, true, guides));
+    assert_eq!([mix(true), mix(false)], [3, 2]);
 }
