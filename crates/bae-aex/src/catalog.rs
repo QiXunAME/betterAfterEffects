@@ -750,8 +750,7 @@ pub struct Replacement {
 
 /// Plugin Everything's Deep Glow 2 and Deep Glow.
 fn is_deep_glow(effect: &bae_model::EffectDef) -> bool {
-    // (The first one's match name is not known here for sure; its name is.)
-    effect.match_name == "PEDG2"
+    matches!(effect.match_name.as_str(), "PEDG" | "PEDG2")
         || (effect.category == "Plugin Everything" && effect.name.starts_with("Deep Glow"))
 }
 
