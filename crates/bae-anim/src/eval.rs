@@ -714,7 +714,67 @@ pub(crate) struct CompiledMarker {
     pub(crate) url: Arc<str>,
     pub(crate) frame_target: Arc<str>,
     pub(crate) cue_point_name: Arc<str>,
+    pub(crate) event_cue_point: bool,
     pub(crate) protected_region: bool,
+    pub(crate) parameters: Arc<[(Arc<str>, Arc<str>)]>,
+}
+
+/// Decodes one `ae:`-encoded marker parameter key (matching
+/// `bae_interop_ae::names::decode_segment`): `_` -> space, `--` -> `-`,
+/// `-uXXXX` -> UTF-16 code unit, `-XX` -> ASCII byte. Falls back to `text` if
+/// an escape sequence is malformed.
+fn decode_ae_param_key(text: &str) -> String {
+    if text.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
+        return text.replace('_', " ");
+    }
+    let bytes = text.as_bytes();
+    let mut units: Vec<u16> = Vec::with_capacity(text.len());
+    let mut i = 0;
+    let hex = |s: &[u8]| -> Option<u16> {
+        let s = std::str::from_utf8(s).ok()?;
+        if !s
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'A'..=b'F').contains(&b))
+        {
+            return None;
+        }
+        u16::from_str_radix(s, 16).ok()
+    };
+    while i < bytes.len() {
+        match bytes[i] {
+            b if b.is_ascii_alphanumeric() => {
+                units.push(u16::from(b));
+                i += 1;
+            }
+            b'_' => {
+                units.push(u16::from(b' '));
+                i += 1;
+            }
+            b'-' => match bytes.get(i + 1) {
+                Some(b'-') => {
+                    units.push(u16::from(b'-'));
+                    i += 2;
+                }
+                Some(b'u') => {
+                    let Some(u) = bytes.get(i + 2..i + 6).and_then(hex) else {
+                        return text.to_owned();
+                    };
+                    units.push(u);
+                    i += 6;
+                }
+                Some(_) => {
+                    let Some(c) = bytes.get(i + 1..i + 3).and_then(hex) else {
+                        return text.to_owned();
+                    };
+                    units.push(c);
+                    i += 3;
+                }
+                None => return text.to_owned(),
+            },
+            _ => return text.to_owned(),
+        }
+    }
+    String::from_utf16(&units).unwrap_or_else(|_| text.to_owned())
 }
 
 /// The markers of a comp or layer (`<owner>/markers/*`), by time.
@@ -732,6 +792,16 @@ fn compile_markers(stage: &Stage, owner: &PrimPath) -> Arc<[CompiledMarker]> {
             }
             let text = |a: &str| Arc::from(v.value(a).and_then(|s| s.as_str()).unwrap_or_default());
             let time = |a: &str| v.value(a).and_then(|t| t.as_time()).unwrap_or(Time::ZERO);
+            let mut parameters: Vec<(Arc<str>, Arc<str>)> = v
+                .attr_names()
+                .into_iter()
+                .filter_map(|name| {
+                    let encoded = name.strip_prefix("ae:param:")?;
+                    let val = v.value(name).and_then(|s| s.as_str())?;
+                    Some((Arc::from(decode_ae_param_key(encoded)), Arc::from(val)))
+                })
+                .collect();
+            parameters.sort_by(|a, b| a.0.cmp(&b.0));
             Some(CompiledMarker {
                 time: time("time"),
                 duration: time("duration"),
@@ -740,10 +810,15 @@ fn compile_markers(stage: &Stage, owner: &PrimPath) -> Arc<[CompiledMarker]> {
                 url: text("url"),
                 frame_target: text("frame_target"),
                 cue_point_name: text("cue_point_name"),
+                event_cue_point: v
+                    .value("ae:eventCuePoint")
+                    .and_then(|b| b.as_bool())
+                    .unwrap_or(true),
                 protected_region: v
                     .value("protected_region")
                     .and_then(|b| b.as_bool())
                     .unwrap_or(false),
+                parameters: parameters.into(),
             })
         })
         .collect();

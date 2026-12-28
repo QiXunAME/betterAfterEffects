@@ -3470,7 +3470,13 @@ fn install_host<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<()> {
                 o.set("url", &*m.url)?;
                 o.set("frameTarget", &*m.frame_target)?;
                 o.set("cuePointName", &*m.cue_point_name)?;
+                o.set("eventCuePoint", m.event_cue_point)?;
                 o.set("protectedRegion", m.protected_region)?;
+                let params = Object::new(ctx.clone())?;
+                for (k, v) in m.parameters.iter() {
+                    params.set(k.as_ref(), v.as_ref())?;
+                }
+                o.set("parameters", params)?;
                 out.set(i, o)?;
             }
             Ok::<_, rquickjs::Error>(out)

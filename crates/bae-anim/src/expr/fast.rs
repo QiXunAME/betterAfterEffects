@@ -5040,7 +5040,7 @@ impl Run<'_> {
                     Member::FrameTarget => V::S(k.frame_target.clone()),
                     Member::CuePointName => V::S(k.cue_point_name.clone()),
                     Member::ProtectedRegion => V::B(k.protected_region),
-                    Member::EventCuePoint => V::B(true),
+                    Member::EventCuePoint => V::B(k.event_cue_point),
                     _ => return None,
                 }
             }

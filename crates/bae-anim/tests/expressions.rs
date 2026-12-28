@@ -1470,6 +1470,35 @@ fn markers_in_expressions() {
     assert_eq!(ec.layers[0].transform.opacity, 50.0);
 }
 
+/// Marker parameters (`ae:param:*` attributes, decoded from `ae:` segment
+/// encoding) are exposed on `MarkerKey.parameters` (used by Animation Composer
+/// and similar presets).
+#[test]
+fn marker_parameters_in_expressions() {
+    let s = stage(|b| {
+        let m1 = format!("{MAIN}/markers/m1");
+        b.prim(&format!("{MAIN}/markers"), PrimType::FOLDER)
+            .prim(&m1, PrimType::MARKER)
+            .set(&m1, "time", Value::Time(secs(1.0)))
+            .set(&m1, "comment", "CUT")
+            .set(&m1, "ae:param:zzzzzzzzzzzzzzz-5FACPrecompMarker", "1")
+            .set(&m1, "ae:param:DO_NOT_MODIFY", "THESE PARAMS");
+        let l = b.layer(MAIN, "A", "null");
+        b.expr(
+            &l,
+            "transform:opacity",
+            0.0,
+            r#"var p = thisComp.marker.key(1).parameters;
+               p.hasOwnProperty("zzzzzzzzzzzzzzz_ACPrecompMarker")
+               && p["zzzzzzzzzzzzzzz_ACPrecompMarker"] == "1"
+               && p["DO NOT MODIFY"] == "THESE PARAMS" ? 75 : 0"#,
+        );
+    });
+    let ec = eval(&s, 0.0);
+    assert!(ec.errors.is_empty(), "{:?}", ec.errors);
+    assert_eq!(ec.layers[0].transform.opacity, 75.0);
+}
+
 fn rect_path() -> Value {
     Value::Bezier(
         bae_model::BezierPath {
