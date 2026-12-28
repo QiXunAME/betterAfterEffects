@@ -498,7 +498,9 @@ impl AnimEvaluator {
         };
         let is_joined = joined.is_some();
         let switches = joined.unwrap_or_else(|| self.switches_of(ec));
-        let moving = self.motion_samples(stage, ec, instance, switches.shutter.as_deref())?;
+        let needed = self.needed_layers(ec, depth, &rc.lights);
+        let moving =
+            self.motion_samples(stage, ec, instance, switches.shutter.as_deref(), &needed)?;
         let (blur, mut mask_motion, mut inside) = (moving.blur, moving.masks, moving.inside);
         let mut contents = moving.contents;
         let mut samples = match blur {
@@ -521,7 +523,7 @@ impl AnimEvaluator {
                     .filter(|times| !times.is_empty())
                     .map(Into::into),
             };
-            let mut out = self.layer(stage, ec, layer, depth, passed)?;
+            let mut out = self.layer(stage, ec, layer, depth, passed, needed[i])?;
             if let Some(s) = samples.get_mut(i) {
                 out.motion_samples = std::mem::take(s).into();
             }
@@ -584,6 +586,95 @@ impl AnimEvaluator {
         Ok(rc)
     }
 
+    /// Layers whose content, masks, effects or motion-blur samples can
+    /// contribute to this frame: active visible layers, plus hidden active
+    /// layers read by a needed layer's track matte, effect/layer-style/Clone
+    /// Stamp parameter, environment light, `sampleImage`, or Layer panel.
+    fn needed_layers(&self, ec: &EvaluatedComp, depth: usize, lights: &[Light]) -> Vec<bool> {
+        let switches = self.layer_switches();
+        let all_on = switches.effects == SwitchUse::Checked;
+        let samples = self.inner.image_samples();
+        let active = |l: &EvaluatedLayer| {
+            let guide_ok = !l.switches.guide || (depth == 0 && switches.guides);
+            (l.active || self.beyond.as_ref() == Some(&l.path)) && guide_ok
+        };
+        let mut needed: Vec<bool> = ec
+            .layers
+            .iter()
+            .map(|l| {
+                active(l)
+                    && (switches.shows(l)
+                        || self.beyond.as_ref() == Some(&l.path)
+                        || samples.is_some_and(|s| s.reads(&l.path)))
+            })
+            .collect();
+        for light in lights {
+            if let Some(env) = light.environment
+                && let Some(l) = ec.layers.get(env.layer)
+                && active(l)
+            {
+                needed[env.layer] = true;
+            }
+        }
+        let mut changed = true;
+        while changed {
+            changed = false;
+            for (i, l) in ec.layers.iter().enumerate() {
+                if !needed[i] {
+                    continue;
+                }
+                if matte_mode(l.track_matte).is_some()
+                    && let Some(m) = l.track_matte_layer
+                    && let Some(target) = ec.layers.get(m)
+                    && active(target)
+                    && !needed[m]
+                {
+                    needed[m] = true;
+                    changed = true;
+                }
+                let mut mark_ref = |p: &PrimPath| {
+                    if let Some(j) = ec.layers.iter().position(|c| &c.path == p)
+                        && active(&ec.layers[j])
+                        && !needed[j]
+                    {
+                        needed[j] = true;
+                        changed = true;
+                    }
+                };
+                if let Some(styles) = &l.layer_styles
+                    && styles.enabled
+                {
+                    for v in styles.params.values() {
+                        if let Some(p) = v.as_prim_ref() {
+                            mark_ref(p);
+                        }
+                    }
+                }
+                if switches.effects.of(l.switches.effects) {
+                    for e in &l.effects {
+                        if !(e.enabled || all_on) {
+                            continue;
+                        }
+                        for v in e.params.values() {
+                            if let Some(p) = v.as_prim_ref() {
+                                mark_ref(p);
+                            }
+                        }
+                        if e.match_name == crate::paint::PAINT_EFFECT {
+                            let strokes = crate::paint::strokes(&e.children, l.layer_time);
+                            for (_, v) in crate::paint::source_params(&strokes) {
+                                if let Some(p) = v.as_prim_ref() {
+                                    mark_ref(p);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        needed
+    }
+
     /// The comp evaluated at the `times` its shutter is open at (AE-ANI-103),
     /// `None` where it has no motion blur.
     fn motion_samples(
@@ -592,26 +683,48 @@ impl AnimEvaluator {
         ec: &EvaluatedComp,
         instance: &[(&PrimPath, Time)],
         times: Option<&[Time]>,
+        needed: &[bool],
     ) -> Result<Moving, RenderError> {
         let Some(times) = times else {
             return Ok(Moving::default());
         };
         // Blurred layers of a collapsed pre-comp move with it, whatever its
-        // own switch says.
-        let carries: Vec<bool> = ec.layers.iter().map(carries_blur).collect();
-        let any_layer = ec.layers.iter().any(blurred) || carries.contains(&true);
-        // The collapsed pre-comps that need this shutter for what is in them.
-        let opens: Vec<bool> = (ec.layers.iter().zip(&carries))
-            .map(|(l, carries)| *carries || collapsed(l).is_some_and(blurs_masks))
+        // own switch says. Hidden unreferenced layers are skipped.
+        let carries: Vec<bool> = ec
+            .layers
+            .iter()
+            .enumerate()
+            .map(|(i, l)| needed[i] && carries_blur(l))
             .collect();
-        if !any_layer && !blurs_masks(ec) {
+        let any_layer = ec
+            .layers
+            .iter()
+            .enumerate()
+            .any(|(i, l)| needed[i] && blurred(l))
+            || carries.contains(&true);
+        // The collapsed pre-comps that need this shutter for what is in them.
+        let opens: Vec<bool> = (ec.layers.iter().enumerate().zip(&carries))
+            .map(|((i, l), carries)| {
+                *carries || (needed[i] && collapsed(l).is_some_and(blurs_masks))
+            })
+            .collect();
+        let any_mask = ec.layers.iter().enumerate().any(|(i, l)| {
+            needed[i]
+                && (l.masks.iter().any(|m| blurs_mask(l, m))
+                    || (l.active && collapsed(l).is_some_and(blurs_masks)))
+        });
+        if !any_layer && !any_mask {
             return Ok(Moving::default());
         }
         let mut inside: Vec<Vec<Time>> = vec![Vec::new(); ec.layers.len()];
         let mut mask_paths: Vec<Vec<(PrimPath, Vec<bae_model::BezierPath>)>> = ec
             .layers
             .iter()
-            .map(|l| {
+            .enumerate()
+            .map(|(i, l)| {
+                if !needed[i] {
+                    return Vec::new();
+                }
                 l.masks
                     .iter()
                     .filter(|m| blurs_mask(l, m))
@@ -642,7 +755,7 @@ impl AnimEvaluator {
                 // Only layers actually used by this shutter participate.
                 let mut sampled = vec![false; at.layers.len()];
                 for (i, l) in ec.layers.iter().enumerate() {
-                    if !blurred(l)
+                    if !(needed[i] && blurred(l))
                         && !opens[i]
                         && mask_paths[i].is_empty()
                         && !matches!(l.kind, LayerKind::Camera | LayerKind::Light)
@@ -675,7 +788,7 @@ impl AnimEvaluator {
                 {
                     inside[i].push(*time);
                 }
-                if blurred(l) || carries[i] {
+                if (needed[i] && blurred(l)) || carries[i] {
                     let s = &at.layers[i];
                     layers[i].push(LayerSample {
                         transform: transform_2d(s),
@@ -683,7 +796,8 @@ impl AnimEvaluator {
                     });
                 }
                 // AE 26.2.1 blurs what moves in a shape or text layer, too.
-                if blurred(l)
+                if needed[i]
+                    && blurred(l)
                     && l.mesh.is_none()
                     && matches!(l.kind, LayerKind::Shape | LayerKind::Text)
                 {
@@ -732,6 +846,7 @@ impl AnimEvaluator {
         l: &EvaluatedLayer,
         depth: usize,
         passed: CompSwitches,
+        needed: bool,
     ) -> Result<RenderLayer, RenderError> {
         let switches = self.layer_switches();
         let guide_ok = !l.switches.guide || (depth == 0 && switches.guides);
@@ -822,7 +937,7 @@ impl AnimEvaluator {
         out.preserve_transparency = l.switches.preserve_transparency;
         out.track_matte = matte_mode(l.track_matte)
             .and_then(|mode| l.track_matte_layer.map(|layer| TrackMatte { layer, mode }));
-        if out.active {
+        if needed {
             out.content = self.content(stage, l, depth, passed)?;
             for read in &l.read_precomps {
                 let Some(r) = ec.layers.iter().find(|r| r.path == read.layer) else {
