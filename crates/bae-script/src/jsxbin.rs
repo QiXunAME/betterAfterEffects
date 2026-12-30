@@ -725,10 +725,10 @@ impl Printer {
         }
     }
 
+    /// Statements in JSXBIN's stored execution order (not sorted by line, since
+    /// `#include` files reset line numbers to 1).
     fn statements(&mut self, items: &[Node]) -> R<()> {
-        let mut order: Vec<&Node> = items.iter().collect();
-        order.cold_sort_by_key(|n| n.line().map_or(0, |l| l.line));
-        for item in order {
+        for item in items {
             self.statement(item)?;
         }
         Ok(())
