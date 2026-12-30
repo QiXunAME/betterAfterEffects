@@ -719,7 +719,7 @@ fn picture(ui: &egui::Ui, rect: egui::Rect, texture: &egui::TextureHandle, tint:
         );
 }
 
-/// AE's ScriptUI slider: a hollow knob on a thin track, no number.
+/// AE's ScriptUI slider or scrollbar: a hollow knob on a thin track, no number.
 fn slider(
     ui: &mut egui::Ui,
     size: egui::Vec2,
@@ -728,13 +728,22 @@ fn slider(
     max: f64,
 ) -> egui::Response {
     let (rect, mut r) = ui.allocate_exact_size(size, egui::Sense::click_and_drag());
-    let (left, right) = (
-        rect.left() + look::KNOB_RADIUS + 1.,
-        rect.right() - look::KNOB_RADIUS - 1.,
-    );
-    let span = (right - left).max(1.);
+    let vertical = rect.height() > rect.width();
+    let (start, end) = if vertical {
+        (
+            rect.top() + look::KNOB_RADIUS + 1.,
+            rect.bottom() - look::KNOB_RADIUS - 1.,
+        )
+    } else {
+        (
+            rect.left() + look::KNOB_RADIUS + 1.,
+            rect.right() - look::KNOB_RADIUS - 1.,
+        )
+    };
+    let span = (end - start).max(1.);
     if let Some(p) = r.interact_pointer_pos() {
-        let t = f64::from(((p.x - left) / span).clamp(0., 1.));
+        let pos = if vertical { p.y } else { p.x };
+        let t = f64::from(((pos - start) / span).clamp(0., 1.));
         let v = min + t * (max - min);
         if v != *value {
             *value = v;
@@ -746,13 +755,23 @@ fn slider(
     } else {
         0.
     };
-    let knob = egui::pos2(left + t * span, rect.center().y);
+    let at = start + t * span;
+    let knob = if vertical {
+        egui::pos2(rect.center().x, at)
+    } else {
+        egui::pos2(at, rect.center().y)
+    };
     let painter = ui.painter();
     let track = egui::Stroke::new(2., look::BUTTON);
     let gap = look::KNOB_RADIUS + 2.;
-    for (a, b) in [(left, knob.x - gap), (knob.x + gap, right)] {
+    for (a, b) in [(start, at - gap), (at + gap, end)] {
         if b > a {
-            painter.line_segment([egui::pos2(a, knob.y), egui::pos2(b, knob.y)], track);
+            let line = if vertical {
+                [egui::pos2(knob.x, a), egui::pos2(knob.x, b)]
+            } else {
+                [egui::pos2(a, knob.y), egui::pos2(b, knob.y)]
+            };
+            painter.line_segment(line, track);
         }
     }
     painter.circle_stroke(
