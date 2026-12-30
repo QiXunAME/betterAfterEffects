@@ -177,6 +177,37 @@ fn collection_loops_ask_the_host_a_few_times_and_refresh_after_edits() {
     );
 }
 
+/// A script that polyfills ES5 methods with non-ES5 signatures (such as
+/// mamoworld / GridGuide's 1-argument `Array.prototype.map`) still gets a valid
+/// ScriptUI dialog layout instead of `NaN` sizes.
+#[test]
+fn script_dialog_layout_survives_user_array_map_polyfill() {
+    let out = Fx::new().ok(r#"
+        Array.prototype.map = function (fn) {
+            var out = [];
+            for (var i = 0; i < this.length; i++) out.push(fn(this[i]));
+            return out;
+        };
+        JSON = { stringify: function () { return "user"; } };
+        var w = new Window("dialog", "License");
+        var g = w.add("group");
+        g.preferredSize = [400, 200];
+        g.add("button", undefined, "Accept");
+        w.layout.layout(true);
+        [
+            w.size.width >= 400,
+            w.size.height >= 200,
+            w.size.width === w.size.width,
+            w.size.height === w.size.height,
+            [10, 20].map(function (v, i) { return v + ":" + typeof i; }).join(",")
+        ]
+    "#);
+    assert_eq!(
+        out,
+        norm(json!([true, true, true, true, "10:undefined,20:undefined"]))
+    );
+}
+
 /// A script asks where the controls of its window are and how large (AE 26.2.1): there is no size
 /// before the first layout, one that is set holds, `notify` clicks as a user does.
 #[test]

@@ -1390,6 +1390,90 @@ fn host_code() {
     );
 }
 
+/// Real AE scripts polyfill ES5 names (`Array.prototype.map`, `Object.keys`,
+/// `JSON`, …) because ExtendScript hides them; those polyfills (e.g. a 1-arg
+/// `Array.prototype.map(fn)` that drops the index) must stay visible to user
+/// scripts without hijacking BAE's own host code.
+#[test]
+fn host_lib_ignores_user_polyfills() {
+    let mut e = Engine::new();
+    e.run(
+        "Array.prototype.map = function (f) {
+            var out = [];
+            for (var i = 0; i < this.length; i++) out.push(f(this[i]));
+            return out;
+        };
+        Array.prototype.forEach = function () { throw 'user forEach'; };
+        Array.prototype.filter = function () { return []; };
+        Array.prototype.find = function () { return 'user'; };
+        Array.prototype.some = function () { return false; };
+        Array.prototype.indexOf = function () { return -99; };
+        Array.prototype.fill = function () { return []; };
+        String.prototype.padStart = function () { return 'user'; };
+        Object.keys = function () { return ['user']; };
+        Array.isArray = function () { return false; };
+        JSON = { stringify: function () { return 'user'; }, parse: function () { return 'user'; } };
+        Map = 42;",
+        "polyfill.jsx",
+    )
+    .unwrap();
+
+    let host = e
+        .run_host(
+            "(function () {
+                var sum = 0;
+                [1, 2, 3].forEach(function (v, i) { sum += v + i; });
+                function C() {}
+                C.prototype.find = function () { return 'own'; };
+                var errName = '';
+                try { null.map; } catch (err) { errName = err.name; }
+                return [
+                    [10, 20].map(function (v, i) { return v + i; }).join(),
+                    sum,
+                    [1, 2, 3].filter(function (v) { return v > 1; }).join(),
+                    [1, 2, 3].find(function (v) { return v === 2; }),
+                    [1, 2, 3].some(function (v) { return v === 3; }),
+                    [1, 2, 3].indexOf(2),
+                    [0, 0].fill(5).join(),
+                    '7'.padStart(3, '0'),
+                    Object.keys({ a: 1, b: 2 }).join(),
+                    Array.isArray([]),
+                    JSON.stringify({ x: 1 }),
+                    JSON.parse('{\"x\":2}').x,
+                    (new Map()).size,
+                    typeof JSON,
+                    typeof Map,
+                    ({ map: 7 }).map,
+                    (new C()).find(),
+                    errName
+                ].join(' ; ');
+            })()",
+            "host.js",
+        )
+        .unwrap();
+    assert_eq!(
+        e.display(&host),
+        "10,21 ; 9 ; 2,3 ; 2 ; true ; 1 ; 5,5 ; 007 ; a,b ; true ; {\"x\":1} ; 2 ; 0 ; object ; function ; 7 ; own ; TypeError"
+    );
+
+    let user = e
+        .run(
+            "[
+                [10, 20].map(function (v, i) { return v + ':' + typeof i; }).join(),
+                JSON.stringify(1),
+                Map,
+                Object.keys({ a: 1 }).join(),
+                Array.isArray([])
+            ].join(' ; ')",
+            "user.jsx",
+        )
+        .unwrap();
+    assert_eq!(
+        e.display(&user),
+        "10:undefined,20:undefined ; user ; 42 ; user ; false"
+    );
+}
+
 #[test]
 fn eval_with_and_globals() {
     assert_eq!(

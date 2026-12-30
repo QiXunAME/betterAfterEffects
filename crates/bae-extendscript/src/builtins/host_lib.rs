@@ -1,12 +1,10 @@
 //! What BAE's own host code (the AE object model written in JavaScript)
 //! uses beyond AE's ExtendScript: Map, Set, JSON, `globalThis`, ES5's
 //! `Object.defineProperty` and array methods, and `__lib.indexed` (1-based
-//! collections). Only code compiled as host code sees them (its property
-//! and global lookups fall back to these when nothing else has the name),
-//! so a user script still finds `typeof Map` and `typeof [].map`
-//! undefined, as in AE.
-
-use std::collections::HashMap;
+//! collections). Only code compiled as host code sees them (taking
+//! precedence over user-script polyfills on those globals, constructors and
+//! prototypes), so a user script still finds `typeof Map` and `typeof [].map`
+//! undefined, as in AE, and defining its own polyfills cannot break host code.
 
 use super::{R, list, method};
 use crate::heap::*;
@@ -17,14 +15,26 @@ use crate::vm::{ErrorKind, MAX_NESTED, NativeCall, NativeFn, Vm};
 /// (constructors for statics, prototypes for methods).
 #[derive(Default)]
 pub struct HostLib {
-    pub globals: HashMap<Atom, Value>,
-    pub members: HashMap<(Obj, Atom), Value>,
+    pub globals: FxMap<Atom, Value>,
+    pub members: FxMap<(Obj, Atom), Value>,
+    /// Atom names present in `members`, so `GetPropHost` skips the prototype
+    /// walk for ordinary property names.
+    member_names: FxMap<Atom, ()>,
     /// Who is asked for what the objects with this prototype do not have (`__lib.missing`): so
     /// few that looking for one costs a script's other objects nothing.
     pub asked: Vec<(Obj, Value)>,
 }
 
 impl HostLib {
+    pub fn add_member(&mut self, owner: Obj, name: Atom, value: Value) {
+        self.members.insert((owner, name), value);
+        self.member_names.insert(name, ());
+    }
+
+    pub fn has_member_name(&self, name: Atom) -> bool {
+        self.member_names.contains_key(&name)
+    }
+
     pub fn values(&self) -> impl Iterator<Item = &Value> {
         let asked = self.asked.iter().map(|(_, f)| f);
         self.globals
@@ -37,7 +47,7 @@ impl HostLib {
 fn hidden(vm: &mut Vm, owner: Obj, name: &str, length: u32, f: NativeFn) {
     let fo = vm.new_native(name, length, f, false);
     let a = vm.atoms.intern_str(name);
-    vm.host_lib.members.insert((owner, a), Value::Object(fo));
+    vm.host_lib.add_member(owner, a, Value::Object(fo));
 }
 
 fn hidden_global(vm: &mut Vm, name: &str, v: Value) {
@@ -93,9 +103,7 @@ pub fn install(vm: &mut Vm) {
             return vm.throw(ErrorKind::Type, "named needs an object and a name");
         };
         let class = vm.names.class;
-        vm.host_lib
-            .members
-            .insert((prototype, class), Value::String(name));
+        vm.host_lib.add_member(prototype, class, Value::String(name));
         vm.heap.get_mut(prototype).registered = true;
         Ok(Value::Undefined)
     });
