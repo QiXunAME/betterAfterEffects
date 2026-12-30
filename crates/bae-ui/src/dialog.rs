@@ -265,7 +265,11 @@ fn show_window_dyn(
     let shown = w.show(ctx, |ui| {
         ui.spacing_mut().item_spacing = Vec2::ZERO;
         let top = ui.cursor().min;
-        ui.add_space(TITLE_BAR_H);
+        // Reserve enough width for the title bar (and its 46 pt close button)
+        // so an empty or zero-inset modal dialog cannot collapse into a sliver
+        // that clips its close button off-screen while blocking the app.
+        let min_bar_w = if close_button { 96.0 } else { 46.0 };
+        ui.allocate_space(vec2(min_bar_w, TITLE_BAR_H));
         egui::Frame::new().inner_margin(inset).show(ui, |ui| {
             ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
             add_contents(ui);
@@ -1635,6 +1639,46 @@ mod tests {
         let got = frame(&ctx, &mut form, vec![key(egui::Key::Space)], None);
         assert_eq!(got, Outcome::None);
         assert!(form.clicked, "Space did not press the focused button");
+    }
+
+    #[test]
+    fn empty_dialog_keeps_title_bar_and_close_button_width() {
+        let ctx = crate::testing::ctx_with_fonts();
+        let id = Id::new("empty-modal-dialog");
+        let run = |events: Vec<egui::Event>| {
+            let raw = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(800.0, 600.0))),
+                events,
+                ..Default::default()
+            };
+            let mut shown = None;
+            let mut out = ctx.run_ui(raw, |ui| {
+                shown = page_window(ui.ctx(), id, "Empty", |_| {});
+            });
+            out.textures_delta.clear();
+            shown
+        };
+        assert!(run(Vec::new()).is_some());
+        assert!(run(Vec::new()).is_some());
+        let rect = ctx.memory(|m| m.area_rect(id)).expect("dialog area rect");
+        assert!(
+            rect.width() >= 96.0 && rect.height() >= TITLE_BAR_H,
+            "unexpected empty dialog rect: {rect:?}"
+        );
+        let close = pos2(rect.right() - 10.0, rect.top() + TITLE_BAR_H / 2.0);
+        let press = |pressed| egui::Event::PointerButton {
+            pos: close,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        run(vec![egui::Event::PointerMoved(close)]);
+        run(vec![press(true)]);
+        assert!(run(vec![press(false)]).is_none());
+        assert!(
+            closed_by_title_bar(&ctx, id),
+            "close button on an empty modal dialog must remain clickable"
+        );
     }
 }
 
