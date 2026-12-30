@@ -1560,4 +1560,124 @@ mod tests {
         stage.undo(&author).unwrap();
         assert!(comps(&stage).is_empty(), "{:?}", comps(&stage));
     }
+
+    /// ScriptUI icons accept ExtendScript URI paths (`File.fullName`, e.g. `/d/...%20...`)
+    /// and read PNG bytes eagerly when assigned or wrapped in `ScriptUI.newImage`, so
+    /// scripts that delete a temporary icon file right after setting `.image` still show it.
+    #[test]
+    fn scriptui_images_decode_uri_paths_and_capture_temp_files() {
+        struct Files(Mutex<std::collections::HashMap<String, String>>);
+        impl ScriptApplication for Files {
+            fn locale(&self) -> &'static str {
+                "en_US"
+            }
+            fn render_samples(
+                &self,
+                _: &Stage,
+                _: RunChanges<'_>,
+                _: &PrimPath,
+                _: Time,
+                _: &Arc<bae_anim::ImageSamples>,
+            ) -> Result<(), String> {
+                Err("no pictures here".into())
+            }
+            fn call(
+                &self,
+                _: &RunScope,
+                _: &Stage,
+                op: &str,
+                args: &serde_json::Value,
+            ) -> Result<serde_json::Value, String> {
+                let path = args["path"].as_str().unwrap_or("");
+                match op {
+                    "open" if args["mode"] == "r" => Ok(self
+                        .0
+                        .lock()
+                        .unwrap()
+                        .get(path)
+                        .map(|s| serde_json::json!(s))
+                        .unwrap_or(serde_json::Value::Null)),
+                    "remove" => Ok(serde_json::json!(
+                        self.0.lock().unwrap().remove(path).is_some()
+                    )),
+                    "fileEncoding" => Ok(serde_json::json!("UTF-8")),
+                    "knownFolder" => Ok(serde_json::Value::Null),
+                    _ => Err(format!("unexpected {op}")),
+                }
+            }
+        }
+
+        let png = "\u{0089}PNG\r\n\x1a\nfake";
+        let png2 = format!("{png}2");
+        let (uri_path, expected_fs, temp_a, temp_b) = if cfg!(windows) {
+            (
+                "/d/ScriptUI%20Panels/BK_icon/btn.png",
+                r"D:\ScriptUI Panels\BK_icon\btn.png",
+                r"D:\temp\icon_a.png",
+                r"D:\temp\icon_b.png",
+            )
+        } else {
+            (
+                "/tmp/ScriptUI%20Panels/BK_icon/btn.png",
+                "/tmp/ScriptUI Panels/BK_icon/btn.png",
+                "/tmp/icon_a.png",
+                "/tmp/icon_b.png",
+            )
+        };
+        let mut map = std::collections::HashMap::new();
+        map.insert(temp_a.into(), png.into());
+        map.insert(temp_b.into(), png2.clone());
+        let files = Arc::new(Files(Mutex::new(map)));
+
+        let defs = Arc::new(Registry::<EffectDef>::new());
+        let windows = ScriptWindows::default();
+        let mut reg = standard_commands(defs.clone());
+        reg.register(RunScript {
+            application: Some(files),
+            windows: Some(windows.clone()),
+            ..RunScript::standalone(defs)
+        })
+        .unwrap();
+        let mut stage = Stage::new();
+        let author = AuthorId::new("user:test").unwrap();
+        let source = format!(
+            r#"var w = new Window("palette", "Icons");
+            w.add("iconbutton", [0, 0, 27, 28], {uri});
+            var fa = new File({ta});
+            var ba = w.add("iconbutton", undefined, fa);
+            fa.remove();
+            var fb = new File({tb});
+            var img = ScriptUI.newImage(fb);
+            fb.remove();
+            w.add("iconbutton", undefined, img);
+            if (ba.image !== fa) throw new Error("image property mutated");
+            w.show();"#,
+            uri = serde_json::json!(uri_path),
+            ta = serde_json::json!(temp_a),
+            tb = serde_json::json!(temp_b),
+        );
+        let out = reg
+            .execute(
+                &mut stage,
+                &author,
+                RUN_SCRIPT,
+                serde_json::json!({"source": source, "interactive": true}),
+            )
+            .unwrap();
+        let report: ScriptReport = serde_json::from_value(out.output).unwrap();
+        assert_eq!(report.error, None);
+        let window = windows.windows().remove(0);
+        assert_eq!(
+            window.images.get(&0).and_then(|v| v["path"].as_str()),
+            Some(expected_fs)
+        );
+        assert_eq!(
+            window.images.get(&1).and_then(|v| v["data"].as_str()),
+            Some(png)
+        );
+        assert_eq!(
+            window.images.get(&2).and_then(|v| v["data"].as_str()),
+            Some(png2.as_str())
+        );
+    }
 }
