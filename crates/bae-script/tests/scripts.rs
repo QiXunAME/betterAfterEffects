@@ -208,6 +208,53 @@ fn script_dialog_layout_survives_user_array_map_polyfill() {
     );
 }
 
+/// ScriptUI custom controls (`customButton`, `customBoundedValue`,
+/// `customView`) are accepted, expose the `Custom` class, lay out with their
+/// bounds/values, and trigger click handlers.
+#[test]
+fn scriptui_custom_controls_work() {
+    let out = Fx::new().ok(r#"
+        var w = new Window("palette", "Custom");
+        var b1 = w.add("customButton", [0, 0, 25, 25]);
+        var b2 = w.add("custombutton", undefined, "Go");
+        var bv = w.add("customBoundedValue", undefined, 40, 10, 90);
+        var cv = w.add("customView", [0, 0, 40, 30]);
+        var clicks = 0;
+        b1.onClick = function () { clicks++; };
+        b1.notify();
+        w.layout.layout(true);
+        [
+            b1 instanceof Custom,
+            b1.reflect.name,
+            b1.type,
+            String(b1.size),
+            b2.text,
+            b2.size.width > 0 && b2.size.height > 0,
+            bv.value,
+            bv.minvalue,
+            bv.maxvalue,
+            String(cv.size),
+            clicks
+        ]
+    "#);
+    assert_eq!(
+        out,
+        norm(json!([
+            true,
+            "Custom",
+            "custombutton",
+            "25,25",
+            "Go",
+            true,
+            40,
+            10,
+            90,
+            "40,30",
+            1
+        ]))
+    );
+}
+
 /// A script asks where the controls of its window are and how large (AE 26.2.1): there is no size
 /// before the first layout, one that is set holds, `notify` clicks as a user does.
 #[test]

@@ -1137,6 +1137,20 @@ fn draw(ui: &mut egui::Ui, cx: &mut PanelContext<'_>, window: &ScriptWindow, nod
             let own = node["draw"].as_array();
             let as_usual = own.is_none_or(|all| all.iter().any(|what| what["os"] == true));
             match node["type"].as_str().unwrap_or_default() {
+                // Custom ScriptUI elements have no default OS chrome; scripts
+                // paint them via `onDraw` and handle clicks / mouse events.
+                "custombutton" | "customboundedvalue" | "customview" => {
+                    let sense = if node["type"] == "custombutton" {
+                        egui::Sense::click()
+                    } else {
+                        egui::Sense::hover()
+                    };
+                    let r = ui.allocate_rect(place, sense);
+                    if r.clicked() {
+                        event(cx, "onClick", Value::Null);
+                    }
+                    response = Some(r);
+                }
                 // Drawn by the script (`onDraw`), a button is no less one.
                 "button" | "iconbutton" | "image" | "statictext" if !as_usual => {
                     let presses = node["type"] == "button" || node["type"] == "iconbutton";

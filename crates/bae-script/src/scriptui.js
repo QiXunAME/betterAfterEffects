@@ -4,7 +4,7 @@
   "use strict";
   // The palettes a script has shown, in that order, and the panel it is docked in.
   var next = 0, windows = [], palettes = [], docked = null;
-  var CONTROLS = /^(panel|tabbedpanel|tab|group|button|iconbutton|image|statictext|edittext|checkbox|radiobutton|dropdownlist|listbox|treeview|scrollbar|slider|progressbar)$/;
+  var CONTROLS = /^(panel|tabbedpanel|tab|group|button|iconbutton|custombutton|customboundedvalue|customview|image|statictext|edittext|checkbox|radiobutton|dropdownlist|listbox|treeview|scrollbar|slider|progressbar)$/;
 
   // ---- images ----------------------------------------------------------------
   // A source is PNG bytes in a string (as scripts embed their icons), a path or a
@@ -203,10 +203,10 @@
   });
   // As if the user did it: a click on a checkbox or radio button changes it first (AE 26.2.1).
   Control.prototype.notify = function (event) {
-    if (!event) event = /^(button|iconbutton|checkbox|radiobutton)$/.test(this.type) ? "onClick" : "onChange";
+    if (!event) event = /^(button|iconbutton|custombutton|checkbox|radiobutton)$/.test(this.type) ? "onClick" : "onChange";
     if (event === "onClick" && this.type === "checkbox") this.value = !this.value;
     else if (event === "onClick" && this.type === "radiobutton") pick(this);
-    else if (event === "onChange" && /^(button|iconbutton|checkbox|radiobutton)$/.test(this.type)) return;
+    else if (event === "onChange" && /^(button|iconbutton|custombutton|checkbox|radiobutton)$/.test(this.type)) return;
     if (typeof this[event] === "function") this[event]();
     if (event === "onClick") listen(this, "click", g.ScriptUI.environment.keyboardState);
   };
@@ -417,7 +417,7 @@
     Control.call(child, type, this, picture ? "" : text, options);
     if (picture) child.image = text;
     if (bounds) child.bounds = bounds;
-    if (type === "slider" || type === "scrollbar" || type === "progressbar") {
+    if (type === "slider" || type === "scrollbar" || type === "progressbar" || type === "customboundedvalue") {
       child.value = Number(text) || 0;
       child.minvalue = Number(options) || 0;
       child.maxvalue = maximum === undefined ? 100 : Number(maximum);
@@ -475,12 +475,13 @@
     switch (c.type) {
       case "button": return [Math.max(80, w + 28), 31];
       case "iconbutton": return [37, 37];
-      case "image": return [0, 0];
+      case "custombutton": return [w ? w + 28 : 24, 24];
+      case "image": case "customview": return [0, 0];
       case "checkbox": case "radiobutton": return [w + 28, 23];
       case "edittext":
         var chars = c.characters || c.properties.characters;
         return c.properties.multiline ? [w + 32, 62] : [chars ? Math.round(chars * 6.4) + 22 : w ? w + 13 : 31, 27];
-      case "slider": case "progressbar": return [100, 17];
+      case "slider": case "progressbar": case "customboundedvalue": return [100, 17];
       case "scrollbar": return [120, 16];
       case "dropdownlist": return [Math.max(42, 33 + Math.max.apply(null, [0].concat(c.items.map(function (i) { return textWidth(i.text); })))), 27];
       case "listbox": case "treeview":
@@ -688,6 +689,7 @@
   function ListItem() {}
   function Tab() {}
   function Node() {}
+  function Custom() {}
   var classes = { group: Group, statictext: StaticText, edittext: EditText, button: Button, iconbutton: IconButton,
     image: Image, checkbox: Checkbox, radiobutton: RadioButton, slider: Slider, scrollbar: Scrollbar,
     progressbar: Progressbar, dropdownlist: DropDownList, listbox: ListBox, treeview: TreeView };
@@ -699,11 +701,15 @@
   });
   classes.panel = Panel;
   classes.tab = classes.tabbedpanel = Tab;
+  classes.custombutton = classes.customboundedvalue = classes.customview = Custom;
   Tab.prototype = Object.create(Panel.prototype);
+  Custom.prototype = Object.create(Control.prototype);
+  Custom.prototype.constructor = Custom;
   Node.prototype = Object.create(Control.prototype);
   Node.prototype.constructor = ListItem;
   __lib.named(Node.prototype, "ListItem");
   expose(ListItem, "ListItem");
+  expose(Custom, "Custom");
   expose(Panel, "Panel");
   expose(Window, "Window");
   expose(ScriptUIGraphics, "ScriptUIGraphics");
