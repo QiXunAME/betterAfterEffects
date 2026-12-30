@@ -1015,22 +1015,34 @@ impl Vm {
         None
     }
 
-    /// The host library's member `name` of `v` or its prototypes.
-    fn hidden_member(&self, v: &Value, name: Atom) -> Value {
+    /// The host library's member `name` on `v` or its prototypes.
+    ///
+    /// Takes precedence over user-defined overrides on the owning built-in
+    /// constructor or prototype (e.g. an ES3 script polyfilling
+    /// `Array.prototype.map`), while letting own properties on earlier objects
+    /// in the chain (e.g. `Control.prototype.find` or `{ map: 1 }`) win.
+    fn hidden_member(&self, v: &Value, name: Atom) -> Option<Value> {
+        if !self.host_lib.has_member_name(name) {
+            return None;
+        }
         let mut cur = match v {
             Value::Object(o) => Some(*o),
             Value::String(_) => Some(self.realm.string_proto),
             Value::Number(_) => Some(self.realm.number_proto),
             Value::Bool(_) => Some(self.realm.boolean_proto),
-            _ => None,
+            _ => return None,
         };
         while let Some(c) = cur {
             if let Some(m) = self.host_lib.members.get(&(c, name)) {
-                return m.clone();
+                return Some(m.clone());
             }
-            cur = self.heap.get(c).proto;
+            let object = self.heap.get(c);
+            if object.props.get(Key::Atom(name)).is_some() {
+                return None;
+            }
+            cur = object.proto;
         }
-        Value::Undefined
+        None
     }
 
     /// The Mozilla properties every object has (`__proto__`, `__count__`,
@@ -2564,21 +2576,24 @@ impl Vm {
                 }
                 Op::GetPropHost(d, o, a) => {
                     let v = reg!(o).clone();
-                    match self.read_prop(&code.props[pc - 1], &v, Key::Atom(a))? {
-                        Read::Call(f) => {
-                            self.enter_closure(
-                                f,
-                                v,
-                                Args::Values(&[]),
-                                false,
-                                Some(base + d as usize),
-                                false,
-                            )?;
-                            switch_frame!();
-                            continue;
+                    if let Some(m) = self.hidden_member(&v, a) {
+                        reg!(d) = m;
+                    } else {
+                        match self.read_prop(&code.props[pc - 1], &v, Key::Atom(a))? {
+                            Read::Call(f) => {
+                                self.enter_closure(
+                                    f,
+                                    v,
+                                    Args::Values(&[]),
+                                    false,
+                                    Some(base + d as usize),
+                                    false,
+                                )?;
+                                switch_frame!();
+                                continue;
+                            }
+                            Read::Value(r) => reg!(d) = r,
                         }
-                        Read::Value(Value::Undefined) => reg!(d) = self.hidden_member(&v, a),
-                        Read::Value(r) => reg!(d) = r,
                     }
                 }
                 Op::GetGlobalCallee(r, a) => {
