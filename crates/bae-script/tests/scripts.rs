@@ -330,6 +330,56 @@ fn script_windows_have_sizes() {
     );
 }
 
+/// Out-of-range `minimumSize` sentinels such as `Number.MAX_VALUE` (used by scripts like
+/// `om_midi.jsx`) are ignored instead of blowing row heights up to `LARGEST`, and a
+/// `tabbedpanel`'s tabs fill its client area below the tab strip.
+#[test]
+fn scriptui_clamps_huge_minimum_size_and_fills_tabs() {
+    let out = Fx::new().ok(r#"
+        var p = new Window("palette", "Tabs");
+        p.orientation = "column";
+        p.alignChildren = ["fill", "fill"];
+        var rows = [];
+        for (var i = 0; i < 4; i++) {
+            var row = p.add("group");
+            row.orientation = "row";
+            row.alignment = ["fill", "top"];
+            var lbl = row.add("statictext", undefined, "Row " + i);
+            lbl.minimumSize = [60, Number.MAX_VALUE];
+            var btn = row.add("button", undefined, "...");
+            btn.maximumSize = [10000, 22];
+            rows.push(lbl);
+        }
+        rows[3].minimumSize.height = Number.MAX_VALUE;
+        var tabs = p.add("tabbedpanel");
+        tabs.alignment = ["fill", "fill"];
+        var tab = tabs.add("tab", undefined, "Main");
+        for (var j = 0; j < 15; j++) tab.add("checkbox", undefined, "Item " + j);
+        var apply = p.add("button", undefined, "Apply");
+        apply.alignment = ["left", "bottom"];
+        p.layout.layout(true);
+        p.size = [400, 500];
+        p.layout.resize();
+        [
+            rows[0].size.width >= 60,
+            rows[0].size.height < 40,
+            rows[3].size.height < 40,
+            tabs.size.height > 200,
+            tab.bounds.left,
+            tab.bounds.top,
+            tab.bounds.width === tabs.size.width,
+            tab.bounds.height === tabs.size.height - 34,
+            apply.windowBounds.bottom <= 500
+        ]
+    "#);
+    assert_eq!(
+        out,
+        norm(json!([
+            true, true, true, true, 0, 0, true, true, true
+        ]))
+    );
+}
+
 /// `list.selection == 1`, `layers[list.selection.index]`, `"use " + list.selection.text`: how a
 /// script finds out what was chosen (AE 26.2.1).
 #[test]
