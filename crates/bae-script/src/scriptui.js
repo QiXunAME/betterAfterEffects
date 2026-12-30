@@ -210,7 +210,7 @@
     this.enabled = true;
     this.visible = true;
     this.orientation = this.type === "group" ? "row" : "column";
-    this.alignChildren = "center";
+    this.alignChildren = this.type === "tabbedpanel" ? ["fill", "fill"] : "center";
     // AE's spacing and margins; a panel without a parent is the docked root.
     var win = /^(dialog|palette|window)$/.test(this.type);
     this.spacing = win ? 15 : 10;
@@ -667,15 +667,23 @@
     }
   }
   function edges(node) { return Array.isArray(node.margins) ? node.margins : [node.margins, node.margins, node.margins, node.margins]; }
+  // Adobe ScriptUI stores Dimensions as signed 32-bit integers, so sentinels
+  // like Number.MAX_VALUE overflow and act as no minimum.
+  var MAX_DIM = 0x7fffffff;
   function limited(node, size) {
     return [0, 1].map(function (i) {
       var side = i ? "height" : "width";
       var of = function (d, or) { return d ? Number(d[i] !== undefined ? d[i] : d[side]) : or; };
-      return Math.min(Math.max(size[i], of(node.minimumSize, 0)), of(node.maximumSize, Infinity));
+      var min = of(node.minimumSize, 0);
+      if (!(min > 0 && min <= MAX_DIM)) min = 0;
+      var max = of(node.maximumSize, Infinity);
+      if (!(max >= 0)) max = Infinity;
+      return Math.min(Math.max(size[i], min), max);
     });
   }
-  // What the frame of a panel takes: [on both sides, above and below].
+  // What the frame of a panel (or a tabbedpanel's tab bar) takes: [on both sides, above and below].
   function frame(node) {
+    if (node.type === "tabbedpanel") return [0, 34];
     return node.type === "panel" && node.parent ? [4, String(node.text) ? 12 : 4] : [0, 0];
   }
   function given(node) {
@@ -693,7 +701,7 @@
         size[main] = stacked(node) ? Math.max(size[main], s[main]) : size[main] + s[main] + (i ? node.spacing : 0);
       });
       var line = frame(node);
-      size = [size[0] + m[0] + m[2] + line[0], size[1] + m[1] + m[3] + line[1] + (node.type === "tabbedpanel" ? 34 : 0)];
+      size = [size[0] + m[0] + m[2] + line[0], size[1] + m[1] + m[3] + line[1]];
     } else size = natural(node);
     if (container && mode === 2) node._size = node._bounds = null;
     var asked = preferred(node), fixed = given(node);
