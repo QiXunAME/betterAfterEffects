@@ -378,6 +378,35 @@ fn damaged_data_is_an_error_not_a_panic() {
     );
 }
 
+/// `#include` files compiled into JSXBIN keep their own line numbers (resetting
+/// to 1, 2, 3, ...), so decoded statements must stay in JSXBIN's stored order
+/// rather than being sorted by line number.
+#[test]
+fn statements_keep_execution_order_when_lines_reset() {
+    let mut e = Enc::default();
+    // Line 4 (parent file): var o = {};
+    let obj = format!("W{}A", e.id("Object"));
+    let s1 = e.assign("o", obj, true);
+    let s1 = e.expr(4, s1);
+    // Line 3 (from an #include'd file): o.k = "ok";
+    let s2 = {
+        let o = e.name("o");
+        let target = e.member(o, "k");
+        let val = e.value(s("ok"));
+        let a = e.member_assign(target, val);
+        e.expr(3, a)
+    };
+    // Line 5: o.k;
+    let s3 = {
+        let o = e.name("o");
+        let read = e.member(o, "k");
+        e.expr(5, read)
+    };
+    let script = e.script(&["o"], vec![], vec![s1, s2, s3]);
+    let js = decode(&script).unwrap();
+    assert_eq!(run(&js), "ok", "{js}");
+}
+
 /// Decodes every `.jsxbin` in `BAE_JSXBIN_CORPUS` (a local folder, nothing
 /// from it is in the repository) and checks the JavaScript parses.
 #[test]

@@ -382,6 +382,36 @@ fn jsxbin_errors_show_as_in_ae_and_log_without_code() {
     assert_eq!(err.log_text(), "tool.jsxbin: error 24 (line 2)");
 }
 
+/// `#include` files compiled into JSXBIN keep their own line numbers (resetting
+/// to 1, 2, 3, ...), so a block's statements must execute in JSXBIN's stored
+/// order rather than being sorted by line number.
+#[test]
+fn statements_keep_execution_order_when_lines_reset() {
+    let mut e = Enc::default();
+    // Line 4 (parent file): var o = {};
+    let obj = format!("W{}A", e.id("Object"));
+    let s1 = e.assign("o", obj, true);
+    let s1 = e.expr(4, s1);
+    // Line 3 (from an #include'd file): o.k = "ok";
+    let s2 = {
+        let o = e.name("o");
+        let target = e.member(o, "k");
+        let val = e.value(s("ok"));
+        let a = e.member_assign(target, val);
+        e.expr(3, a)
+    };
+    // Line 5: o.k;
+    let s3 = {
+        let o = e.name("o");
+        let read = e.member(o, "k");
+        e.expr(5, read)
+    };
+    let source = e.script(&["o"], vec![], vec![s1, s2, s3]);
+    let mut engine = crate::Engine::new();
+    let value = engine.run(&source, "included.jsxbin").unwrap();
+    assert_eq!(engine.display(&value), "ok");
+}
+
 /// Reads every `.jsxbin` in `BAE_JSXBIN_CORPUS` (a local folder; nothing
 /// from it is in the repository) into the syntax tree and compiles it.
 #[test]
