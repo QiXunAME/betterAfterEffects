@@ -1813,7 +1813,6 @@ mod tests {
         assert_eq!(report.error, None);
         assert_eq!(report.result, serde_json::json!("ok"));
     }
-<<<<<<< HEAD
 
     #[test]
     fn scriptui_images_fall_back_to_script_directory_for_relative_paths() {
