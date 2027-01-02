@@ -47,6 +47,21 @@
     } catch (e) {}
     return null;
   }
+  function isRelativePath(s) {
+    return typeof s === "string" && s !== "" && !/^(?:\/|\\|~(?:[\\/]|$)|file:\/\/|[A-Za-z]:)/i.test(s);
+  }
+  function besideScript(rel, from) {
+    if (!rel || typeof g.File !== "function") return null;
+    var script = from || (g.$ && typeof g.$.fileName === "string" ? g.$.fileName : "");
+    if (!script || script === "script") return null;
+    try {
+      var fs = new g.File(script).fsName;
+      if (!/[\\/]/.test(fs)) return null;
+      var dir = fs.replace(/[\\/][^\\/]+$/, "");
+      if (!dir) return null;
+      return new g.File(dir + "/" + rel).fsName;
+    } catch (e) { return null; }
+  }
   function imagePath(s) {
     if (typeof g.File !== "function") return s;
     try { return new g.File(s).fsName; } catch (e) { return s; }
@@ -54,13 +69,27 @@
   function imageSource(v, resolved) {
     if (v && typeof v === "object" && typeof v.fsName === "string") {
       var fileBytes = readPicture(v.fsName);
-      return fileBytes !== null ? { data: fileBytes } : { path: v.fsName };
+      if (fileBytes !== null) return { data: fileBytes };
+      var alt = besideScript(v._rel, v._from);
+      if (alt) {
+        var altBytes = readPicture(alt);
+        if (altBytes !== null) return { data: altBytes };
+      }
+      return { path: v.fsName };
     }
     var s = String(v);
     if (format(s)) return { data: s };
     var path = resolved || imagePath(s);
     var pathBytes = readPicture(path);
-    return pathBytes !== null ? { data: pathBytes } : { path: path };
+    if (pathBytes !== null) return { data: pathBytes };
+    if (isRelativePath(s)) {
+      var altStr = besideScript(s, "");
+      if (altStr) {
+        var altStrBytes = readPicture(altStr);
+        if (altStrBytes !== null) return { data: altStrBytes };
+      }
+    }
+    return { path: path };
   }
   function imageId(v, resolved) {
     if (v === undefined || v === null || v === "") return null;

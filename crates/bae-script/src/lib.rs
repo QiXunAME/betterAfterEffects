@@ -1813,4 +1813,103 @@ mod tests {
         assert_eq!(report.error, None);
         assert_eq!(report.result, serde_json::json!("ok"));
     }
+
+    #[test]
+    fn scriptui_images_fall_back_to_script_directory_for_relative_paths() {
+        struct Files {
+            cwd: std::path::PathBuf,
+            data: std::collections::HashMap<String, String>,
+        }
+        impl ScriptApplication for Files {
+            fn locale(&self) -> &'static str {
+                "en_US"
+            }
+            fn render_samples(
+                &self,
+                _: &Stage,
+                _: RunChanges<'_>,
+                _: &PrimPath,
+                _: Time,
+                _: &Arc<bae_anim::ImageSamples>,
+            ) -> Result<(), String> {
+                Err("no pictures here".into())
+            }
+            fn call(
+                &self,
+                _: &RunScope,
+                _: &Stage,
+                op: &str,
+                args: &serde_json::Value,
+            ) -> Result<serde_json::Value, String> {
+                let path = args["path"].as_str().unwrap_or("");
+                match op {
+                    "absolute" => Ok(serde_json::json!(self.cwd.join(path))),
+                    "open" if args["mode"] == "r" => Ok(self
+                        .data
+                        .get(path)
+                        .map(|s| serde_json::json!({"text": s, "encoding": "BINARY", "bom": 0}))
+                        .unwrap_or(serde_json::Value::Null)),
+                    "exists" => Ok(serde_json::json!(self.data.contains_key(path))),
+                    "fileEncoding" => Ok(serde_json::json!("UTF-8")),
+                    "knownFolder" if args["name"] == "fs" => {
+                        let fs = if cfg!(windows) { "Windows" } else { "Unix" };
+                        Ok(serde_json::json!(fs))
+                    }
+                    "knownFolder" => Ok(serde_json::Value::Null),
+                    _ => Err(format!("unexpected {op}")),
+                }
+            }
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let script_path = dir.path().join("Cluster.jsx");
+        let icon_path = dir.path().join("Tniich").join("icon.png");
+        let png = "\u{0089}PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x0a\0\0\0\x19";
+        std::fs::write(
+            &script_path,
+            r#"var w = new Window("palette", "Rel");
+            var b1 = w.add("iconbutton", undefined, new File("Tniich/icon.png"));
+            var b2 = w.add("iconbutton", undefined, "Tniich/icon.png");
+            if (b1.image.format !== "PNG" || b1.image.size.width !== 10)
+                throw new Error("File relative icon failed");
+            if (b2.image.format !== "PNG" || b2.image.size.height !== 25)
+                throw new Error("string relative icon failed");
+            w.show();"#,
+        )
+        .unwrap();
+
+        let mut data = std::collections::HashMap::new();
+        data.insert(icon_path.to_string_lossy().into_owned(), png.into());
+        let files = Arc::new(Files {
+            cwd: dir.path().join("app"),
+            data,
+        });
+
+        let defs = Arc::new(Registry::<EffectDef>::new());
+        let windows = ScriptWindows::default();
+        let mut reg = standard_commands(defs.clone());
+        reg.register(RunScript {
+            application: Some(files),
+            windows: Some(windows.clone()),
+            ..RunScript::standalone(defs)
+        })
+        .unwrap();
+        let mut stage = Stage::new();
+        let author = AuthorId::new("user:test").unwrap();
+        let out = reg
+            .execute(
+                &mut stage,
+                &author,
+                RUN_SCRIPT,
+                serde_json::json!({"file": script_path, "interactive": true}),
+            )
+            .unwrap();
+        let report: ScriptReport = serde_json::from_value(out.output).unwrap();
+        assert_eq!(report.error, None);
+        let window = windows.windows().remove(0);
+        assert_eq!(
+            window.images.get(&0).and_then(|v| v["data"].as_str()),
+            Some(png)
+        );
+    }
 }

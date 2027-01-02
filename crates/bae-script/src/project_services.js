@@ -72,18 +72,24 @@
     for (var name in values)
       Object.defineProperty(object, name, {value:values[name], writable:true, configurable:true, enumerable:false});
   }
+  function isRelativePath(p) {
+    return typeof p === "string" && p !== "" && !/^(?:\/|\\|~(?:[\\/]|$)|file:\/\/|[A-Za-z]:)/i.test(p);
+  }
   function isFolder(path) {return host("exists",{path:path,folder:true});}
   function File(path) {
     if (!(this instanceof File)) {
       var file = new File(path);
       return isFolder(file.fsName) ? new Folder(path) : file;
     }
-    this.fsName = absolute(path === undefined ? "" : path);
+    var raw = path === undefined ? "" : String(path);
+    this.fsName = absolute(raw);
     this.error = "";
+    var rel = isRelativePath(raw) ? raw : null;
+    var from = rel && g.$ && typeof g.$.fileName === "string" ? g.$.fileName : "";
     // While it is open: its text as it is in the file from `_bom` on (null: not
     // read, and the place is the end), and the place in it.
     // `_bytes`: how many each of its units takes, where its encoding's rule does not say it.
-    hide(this, {_encoding:null, _feed:File.fs === "Windows" ? "Windows" : "unix", _mode:null, _text:null, _pos:0, _bom:0, _bytes:null});
+    hide(this, {_encoding:null, _feed:File.fs === "Windows" ? "Windows" : "unix", _mode:null, _text:null, _pos:0, _bom:0, _bytes:null, _rel:rel, _from:from});
   }
   // Reading a preset by its absolute path also works outside the desktop.
   // Ask for the ANSI code page only when a script needs text I/O.
@@ -141,7 +147,11 @@
       this.fsName = v; return true;
     };
     proto.resolve = function () {var p = host("alias",{path:this.fsName});return p === null ? null : at(p);};
-    proto.changePath = function (path) {this.fsName = absolute(join(this.fsName, String(path)));return true;};
+    proto.changePath = function (path) {
+      this.fsName = absolute(join(this.fsName, String(path)));
+      if ("_rel" in this) { this._rel = null; this._from = ""; }
+      return true;
+    };
     proto.getRelativeURI = function (base) {
       base = (base === undefined ? Folder.current : new Folder(base instanceof Folder ? base.fsName : base)).absoluteURI;
       var own = this.absoluteURI;
