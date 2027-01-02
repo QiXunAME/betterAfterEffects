@@ -224,7 +224,7 @@ type RunAction = Arc<dyn Fn(bae_ui::Invocation) + Send + Sync>;
 
 struct State {
     menu_items: std::sync::OnceLock<Weak<bae_app::Registry<bae_ui::MenuItemSpec>>>,
-    plugin_ids: Mutex<Vec<Value>>,
+    plugin_ids: Mutex<Vec<(String, Value)>>,
     /// The app's preferences (none until the app attaches them: writes
     /// refused). Held weakly: the app owns the store, whose subscribers hold
     /// the session, and a strong reference here kept both alive after the app

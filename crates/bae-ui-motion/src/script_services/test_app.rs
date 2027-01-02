@@ -157,3 +157,68 @@ fn scripts_find_registered_plugin_commands() {
     add("moved", "Sample A", 1, true);
     assert_eq!(find(), id);
 }
+
+#[test]
+fn scripts_find_cep_extension_and_scriptui_panel_commands() {
+    use super::Menus;
+    use bae_app::Owner;
+    use bae_ui::MenuItemSpec;
+    let mut a = App::new("");
+    let items = a.app.registry::<MenuItemSpec>();
+    let owner = Owner::plugin("test");
+    items
+        .register(
+            owner.clone(),
+            "menu.window.cep.ac",
+            MenuItemSpec::new(
+                &["Window", "Extensions"],
+                "Animation Composer",
+                bae_ui::action::ids::OPEN_PANEL,
+            )
+            .literal()
+            .params(json!({"id": "cep.ac", "float": [636, 453]})),
+        )
+        .unwrap();
+    items
+        .register(
+            owner.clone(),
+            "menu.window.cep.modal",
+            MenuItemSpec::new(&["Window", "Extensions"], "AC Modal", "cep.open_modal")
+                .literal()
+                .params(json!({"id": "cep.modal"})),
+        )
+        .unwrap();
+    items
+        .register(
+            owner,
+            "menu.window.scriptui.tool",
+            MenuItemSpec::new(&["Window"], "MyTool.jsx", bae_ui::action::ids::OPEN_PANEL)
+                .params(json!({"id": "scriptui.6d79"})),
+        )
+        .unwrap();
+
+    let cep_id = a
+        .run("app.findMenuCommandId('Animation Composer')")
+        .as_f64()
+        .unwrap() as u64;
+    let modal_id = a.run("app.findMenuCommandId('AC Modal')").as_f64().unwrap() as u64;
+    let panel_id = a.run("app.findMenuCommandId('MyTool.jsx')").as_f64().unwrap() as u64;
+    assert_ne!(cep_id, 0);
+    assert_ne!(modal_id, 0);
+    assert_ne!(panel_id, 0);
+    assert_ne!(cep_id, modal_id);
+    assert_ne!(cep_id, panel_id);
+
+    let menus = a.app.resource::<Menus>().unwrap();
+    let step = bae_model::UndoGroup::new();
+    let cep_inv = menus
+        .chosen(&a.stage, a.app.resources(), cep_id, step)
+        .unwrap();
+    assert_eq!(cep_inv.id, bae_ui::action::ids::OPEN_PANEL);
+    assert_eq!(cep_inv.params["id"], "cep.ac");
+    let panel_inv = menus
+        .chosen(&a.stage, a.app.resources(), panel_id, step)
+        .unwrap();
+    assert_eq!(panel_inv.id, bae_ui::action::ids::OPEN_PANEL);
+    assert_eq!(panel_inv.params["id"], "scriptui.6d79");
+}

@@ -218,11 +218,30 @@ impl Menus {
     }
 }
 
-// A plug-in command number is only unique within one effect in one file.
-// Assign script numbers lazily, outside the catalog but still positive i32.
-// Registry slots can move or be reused on refresh, so remember the command
-// identity, never an index into the menu or a stale enabled callback.
+// A plug-in, CEP extension or ScriptUI panel command has no static catalog
+// number. Assign script numbers lazily, outside the catalog but still positive
+// i32. Registry slots can move or be reused on refresh, so remember the
+// command's action and parameters, never an index into the menu or a stale
+// enabled callback.
 pub(super) const PLUGIN_BASE: u64 = 1 << 30;
+
+fn is_dynamic_command(item: &MenuItemSpec) -> bool {
+    if item.is_placeholder {
+        return false;
+    }
+    if item.action == crate::plugin_menus::CHOOSE {
+        return true;
+    }
+    if item.path.len() == 2 && item.path[0] == "Window" && item.path[1] == "Extensions" {
+        return true;
+    }
+    item.action == bae_ui::action::ids::OPEN_PANEL
+        && item
+            .params
+            .get("id")
+            .and_then(Value::as_str)
+            .is_some_and(|id| id.starts_with("scriptui."))
+}
 
 impl Desktop {
     fn plugin_items(&self) -> Option<RegistrySnapshot<MenuItemSpec>> {
@@ -237,13 +256,13 @@ impl Desktop {
         let item = items
             .iter()
             .map(|e| e.item())
-            .find(|i| i.action == crate::plugin_menus::CHOOSE && i.title == name)?;
+            .find(|i| is_dynamic_command(i) && i.title == name)?;
         let mut ids = self.0.plugin_ids.lock().unwrap();
         let index = ids
             .iter()
-            .position(|p| *p == item.params)
+            .position(|(action, params)| *action == item.action && *params == item.params)
             .unwrap_or_else(|| {
-                ids.push(item.params.clone());
+                ids.push((item.action.clone(), item.params.clone()));
                 ids.len() - 1
             });
         Some(PLUGIN_BASE + index as u64)
@@ -264,11 +283,11 @@ impl Desktop {
     pub(super) fn plugin_item(&self, id: u64) -> Option<Arc<MenuItemSpec>> {
         let index = usize::try_from(id.checked_sub(PLUGIN_BASE)?).ok()?;
         let ids = self.0.plugin_ids.lock().unwrap();
-        let params = ids.get(index)?;
+        let (action, params) = ids.get(index)?;
         self.plugin_items()?
             .iter()
             .map(|e| e.item())
-            .find(|i| i.action == crate::plugin_menus::CHOOSE && i.params == *params)
+            .find(|i| is_dynamic_command(i) && i.action == *action && i.params == *params)
             .cloned()
     }
 }
