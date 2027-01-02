@@ -1785,4 +1785,32 @@ mod tests {
             Some(png2.as_str())
         );
     }
+
+    #[test]
+    fn file_decode_restores_reserved_uri_escapes() {
+        let defs = Arc::new(Registry::<EffectDef>::new());
+        let mut reg = standard_commands(defs.clone());
+        reg.register(RunScript::standalone(defs)).unwrap();
+        let mut stage = Stage::new();
+        let author = AuthorId::new("user:test").unwrap();
+        let source = r#"
+            var raw = "\x89PNG\r\n\x1a\n#?$&+,/:;=@";
+            var encoded = File.encode(raw);
+            if (File.decode(encoded) !== raw) throw new Error("File.decode mismatch");
+            if (Folder.decode(encoded) !== raw) throw new Error("Folder.decode mismatch");
+            if (File.decode("100% done%20%231") !== "100% done #1") throw new Error("partial decode");
+            "ok";
+        "#;
+        let out = reg
+            .execute(
+                &mut stage,
+                &author,
+                RUN_SCRIPT,
+                serde_json::json!({"source": source}),
+            )
+            .unwrap();
+        let report: ScriptReport = serde_json::from_value(out.output).unwrap();
+        assert_eq!(report.error, None);
+        assert_eq!(report.result, serde_json::json!("ok"));
+    }
 }

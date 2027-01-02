@@ -20,6 +20,13 @@
   var home = null;
   function homeDir() { if (home === null) home = host("knownFolder",{name:"home"}) || ""; return home; }
   function decode(s) { try { return decodeURI(s); } catch (e) { return s; } }
+  function decodeComponent(s) {
+    try { return decodeURIComponent(s); } catch (e) {
+      return s.replace(/(?:%[0-9A-Fa-f]{2})+/g, function (m) {
+        try { return decodeURIComponent(m); } catch (e2) { return m; }
+      });
+    }
+  }
   function absolute(path) {
     var s = String(path);
     if (File.fs === "Windows") {
@@ -144,7 +151,7 @@
     proto.execute = function () {return done(this,"execute");};
     proto.saveDlg = function (title, filter) {return saveDialog(title, filter, this);};
     ctor.encode = function (s) {return encodeURIComponent(String(s));};
-    ctor.decode = function (s) {return decode(String(s)).replace(/%2F/gi,"/");};
+    ctor.decode = function (s) {return decodeComponent(String(s));};
     ctor.isEncodingAvailable = function (name) {return host("hasEncoding",{encoding:String(name)});};
   });
   var fs = null;
