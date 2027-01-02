@@ -684,7 +684,7 @@
       case "checkbox": case "radiobutton": return [w + 28, 23];
       case "edittext":
         var chars = c.characters || c.properties.characters;
-        return c.properties.multiline ? [w + 32, 62] : [chars ? Math.round(chars * 6.4) + 22 : w ? w + 13 : 31, 27];
+        return c.properties.multiline ? [Math.min(200, w) + 32, 62] : [chars ? Math.round(chars * 6.4) + 22 : w ? w + 13 : 31, 27];
       case "slider": case "progressbar": return [100, 17];
       case "scrollbar": return [120, 16];
       case "dropdownlist": return [Math.max(42, 33 + Math.max.apply(null, [0].concat(c.items.map(function (i) { return textWidth(i.text); })))), 27];
@@ -734,8 +734,12 @@
     } else size = natural(node);
     if (container && mode === 2) node._size = node._bounds = null;
     var asked = preferred(node), fixed = given(node);
-    // Of a container it is the least, and nothing when all are recalculated.
-    if (asked && !(container && mode === 2)) size = size.map(function (n, i) { return container ? Math.max(n, asked[i]) : asked[i] || n; });
+    var emptyDivider = container && !node.children.length && !String(node.text);
+    // Of a container it is the least, and nothing when all are recalculated;
+    // an empty untitled panel/group with an explicit preferredSize (e.g. a 1px divider) honors it.
+    if (asked && !(container && mode === 2)) {
+      size = size.map(function (n, i) { return container && !emptyDivider ? Math.max(n, asked[i]) : asked[i] || n; });
+    }
     return node._wanted = fixed && !(container && mode === 2) ? fixed.slice() : limited(node, size);
   }
   function stacked(node) { return node.orientation === "stack" || node.type === "tabbedpanel"; }
@@ -762,7 +766,7 @@
       [0, 1].forEach(function (axis) {
         var word = side(node, c, axis), row = axis === main && !stack;
         if (word === "fill") size[axis] = Math.max(0, row ? Math.round(size[axis] + left / filling) : inside[axis]);
-        var room = inside[axis] - size[axis];
+        var room = Math.max(0, inside[axis] - size[axis]);
         from[axis] = row ? at : m[axis] + (word === "center" ? Math.round(room / 2) : /right|bottom/.test(word) ? room : 0);
       });
       place(c, from[0], from[1], size[0], size[1], mode);

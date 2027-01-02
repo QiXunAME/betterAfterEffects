@@ -1813,6 +1813,7 @@ mod tests {
         assert_eq!(report.error, None);
         assert_eq!(report.result, serde_json::json!("ok"));
     }
+<<<<<<< HEAD
 
     #[test]
     fn scriptui_images_fall_back_to_script_directory_for_relative_paths() {
@@ -1911,5 +1912,48 @@ mod tests {
             window.images.get(&0).and_then(|v| v["data"].as_str()),
             Some(png)
         );
+    }
+
+    #[test]
+    fn scriptui_divider_panel_multiline_edittext_and_overflow_alignment() {
+        let defs = Arc::new(Registry::<EffectDef>::new());
+        let mut reg = standard_commands(defs.clone());
+        reg.register(RunScript::standalone(defs)).unwrap();
+        let mut stage = Stage::new();
+        let author = AuthorId::new("user:test").unwrap();
+        let source = r#"
+            var w = new Window("palette", "Layout");
+            var row = w.add("group");
+            row.orientation = "row";
+            var sep = row.add("panel");
+            sep.preferredSize = [1, 25];
+            var longLine = new Array(200).join("license ");
+            var box = w.add("edittext", undefined, longLine, { multiline: true });
+            w.layout.layout(false);
+            if (sep.size.width !== 1 || sep.size.height !== 25)
+                throw new Error("divider size " + sep.size);
+            if (box.size.width > 300)
+                throw new Error("multiline edittext too wide " + box.size);
+            var tight = new Window("palette", "Tight");
+            tight.alignChildren = "center";
+            tight.margins = 10;
+            tight._given = [100, 50];
+            var wide = tight.add("button", [0, 0, 200, 30], "Wide");
+            tight.layout.layout(false);
+            if (wide.location.x < 10)
+                throw new Error("negative/clipped x " + wide.location.x);
+            "ok";
+        "#;
+        let out = reg
+            .execute(
+                &mut stage,
+                &author,
+                RUN_SCRIPT,
+                serde_json::json!({"source": source}),
+            )
+            .unwrap();
+        let report: ScriptReport = serde_json::from_value(out.output).unwrap();
+        assert_eq!(report.error, None);
+        assert_eq!(report.result, serde_json::json!("ok"));
     }
 }
