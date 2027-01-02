@@ -1,0 +1,51 @@
+name: Package Windows x64
+
+on:
+  push:
+    branches: [build/v0.2.19-fixes]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  package-windows:
+    name: package / Windows x64
+    runs-on: windows-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install || rustup show
+          rustc -vV
+          cargo --version
+
+      - uses: Swatinem/rust-cache@v2.9.3
+        with:
+          shared-key: x86_64-pc-windows-msvc-build
+
+      - name: Build and package Windows release zip
+        id: package
+        run: |
+          cargo xtask dist
+          archive="$(ls target/dist/BAE-*-x86_64-windows.zip | head -n 1)"
+          test -s "$archive"
+          echo "archive=$archive" >> "$GITHUB_OUTPUT"
+          ls -lh "$archive"
+
+      - name: Upload Windows zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: bae-x86_64-pc-windows-msvc
+          path: ${{ steps.package.outputs.archive }}
+          if-no-files-found: error
+          retention-days: 14
