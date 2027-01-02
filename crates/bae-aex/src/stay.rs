@@ -90,6 +90,14 @@ fn is_started(known: Option<&Known>, runner: (u64, u64)) -> bool {
     wants && (known.runner != runner || known.crashes < CRASHES_BEFORE_GIVING_UP)
 }
 
+/// The After Effects executable path reported to resident general plug-ins
+/// (`bae-aex-runner` `GetModuleFileName` / `_NSGetExecutablePath`). CEP panels
+/// use the same path for `SystemPath.HOST_APPLICATION` so companion plug-ins
+/// that key IPC files on its hash find each other.
+pub fn host_program() -> PathBuf {
+    bae_aex_host::scan::ae_program(2026)
+}
+
 /// The commands of a plug-in in the menus.
 #[derive(Clone, Debug)]
 pub struct Menu {

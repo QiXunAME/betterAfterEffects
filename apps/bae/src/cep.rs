@@ -1287,6 +1287,7 @@ pub struct PageInfo {
     common_files: PathBuf,
     documents: PathBuf,
     executable: PathBuf,
+    host_application: PathBuf,
 }
 
 impl PageInfo {
@@ -1327,12 +1328,19 @@ impl PageInfo {
                 PathBuf::from("/Library/Application Support"),
             )
         };
+        let executable = std::env::current_exe().unwrap_or_default();
+        let host_application = if cfg!(any(target_os = "macos", windows)) {
+            bae_aex::stay::host_program()
+        } else {
+            executable.clone()
+        };
         PageInfo {
             environment: bae_cep::host::environment(&described),
             user_data,
             common_files,
             documents: home.join("Documents"),
-            executable: std::env::current_exe().unwrap_or_default(),
+            executable,
+            host_application,
             extensions,
             host,
         }
@@ -1360,7 +1368,7 @@ impl PageInfo {
                     user_data: &self.user_data,
                     common_files: &self.common_files,
                     my_documents: &self.documents,
-                    host_application: &self.executable,
+                    host_application: &self.host_application,
                 },
                 &loaded.bundle.folder,
             ),
