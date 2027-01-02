@@ -814,6 +814,65 @@ pub(crate) struct CompiledMarker {
     pub(crate) frame_target: Arc<str>,
     pub(crate) cue_point_name: Arc<str>,
     pub(crate) protected_region: bool,
+    pub(crate) event_cue_point: bool,
+    pub(crate) parameters: Arc<[(Arc<str>, Arc<str>)]>,
+}
+
+/// Decodes one `ae:` attribute segment (mirrors `bae_interop_ae::names::decode_segment`).
+fn decode_ae_segment(text: &str) -> Option<String> {
+    if text.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
+        return Some(text.replace('_', " "));
+    }
+    let bytes = text.as_bytes();
+    let mut units: Vec<u16> = Vec::with_capacity(text.len());
+    let mut i = 0;
+    let hex = |s: &[u8]| -> Option<u32> {
+        let s = std::str::from_utf8(s).ok()?;
+        if !s
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'A'..=b'F').contains(&b))
+        {
+            return None;
+        }
+        u32::from_str_radix(s, 16).ok()
+    };
+    while i < bytes.len() {
+        match bytes[i] {
+            b if b.is_ascii_alphanumeric() => {
+                units.push(u16::from(b));
+                i += 1;
+            }
+            b'_' => {
+                units.push(u16::from(b' '));
+                i += 1;
+            }
+            b'-' => match bytes.get(i + 1)? {
+                b'-' => {
+                    units.push(u16::from(b'-'));
+                    i += 2;
+                }
+                b'u' => {
+                    units.push(hex(bytes.get(i + 2..i + 6)?)? as u16);
+                    i += 6;
+                }
+                b'n' => {
+                    let digits = &text[i + 2..];
+                    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+                        return None;
+                    }
+                    digits.parse::<u32>().ok().filter(|k| *k >= 2)?;
+                    break;
+                }
+                _ => {
+                    let c = hex(bytes.get(i + 1..i + 3)?)?;
+                    units.push(c as u16);
+                    i += 3;
+                }
+            },
+            _ => return None,
+        }
+    }
+    String::from_utf16(&units).ok()
 }
 
 /// The markers of a comp or layer (`<owner>/markers/*`), by time. `stretch`: the layer's,
@@ -832,6 +891,17 @@ fn compile_markers(stage: &Stage, owner: &PrimPath, stretch: f64) -> Arc<[Compil
             }
             let text = |a: &str| Arc::from(v.value(a).and_then(|s| s.as_str()).unwrap_or_default());
             let time = |a: &str| v.value(a).and_then(|t| t.as_time()).unwrap_or(Time::ZERO);
+            let mut parameters: Vec<(Arc<str>, Arc<str>)> = v
+                .attr_names()
+                .into_iter()
+                .filter_map(|attr| {
+                    let encoded = attr.strip_prefix("ae:param:")?;
+                    let name = decode_ae_segment(encoded)?;
+                    let value = v.value(attr)?.as_str()?;
+                    Some((Arc::from(name), Arc::from(value)))
+                })
+                .collect();
+            parameters.sort_by(|a, b| a.0.cmp(&b.0));
             Some(CompiledMarker {
                 time: time("time"),
                 duration: Time((time("duration").0 as f64 * stretch.abs() / 100.0).round() as i64),
@@ -844,6 +914,11 @@ fn compile_markers(stage: &Stage, owner: &PrimPath, stretch: f64) -> Arc<[Compil
                     .value("protected_region")
                     .and_then(|b| b.as_bool())
                     .unwrap_or(false),
+                event_cue_point: v
+                    .value("ae:eventCuePoint")
+                    .and_then(|b| b.as_bool())
+                    .unwrap_or(true),
+                parameters: parameters.into(),
             })
         })
         .collect();

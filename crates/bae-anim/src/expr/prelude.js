@@ -1876,9 +1876,9 @@ function MarkerKey(m, index) {
   this.chapter = m.chapter;
   this.url = m.url;
   this.frameTarget = m.frameTarget;
-  this.eventCuePoint = true;
+  this.eventCuePoint = m.eventCuePoint;
   this.cuePointName = m.cuePointName;
-  this.parameters = {};
+  this.parameters = m.parameters || {};
   this.protectedRegion = m.protectedRegion;
 }
 

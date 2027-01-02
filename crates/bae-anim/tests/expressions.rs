@@ -1752,6 +1752,46 @@ fn markers_in_expressions() {
     assert_eq!(ec.layers[0].transform.opacity, 50.0);
 }
 
+#[test]
+fn marker_parameters_and_event_cue_point_in_expressions() {
+    let s = stage(|b| {
+        b.prim(&format!("{MAIN}/markers"), PrimType::FOLDER)
+            .prim(&format!("{MAIN}/markers/m1"), PrimType::MARKER)
+            .set(
+                &format!("{MAIN}/markers/m1"),
+                "time",
+                Value::Time(secs(1.0)),
+            )
+            .set(&format!("{MAIN}/markers/m1"), "comment", "CUT")
+            .set(&format!("{MAIN}/markers/m1"), "ae:eventCuePoint", false)
+            .set(
+                &format!("{MAIN}/markers/m1"),
+                "ae:param:zzzzzzzzzzzzzzz-5FACPrecompMarker",
+                "1",
+            )
+            .set(
+                &format!("{MAIN}/markers/m1"),
+                "ae:param:DO_NOT_MODIFY",
+                "THESE PARAMS",
+            );
+        let l = b.layer(MAIN, "A", "null");
+        b.expr(
+            &l,
+            "transform:opacity",
+            0.0,
+            r#"var m = thisComp.marker.key(1);
+               var ok = m.parameters.hasOwnProperty("zzzzzzzzzzzzzzz_ACPrecompMarker")
+                 && m.parameters["zzzzzzzzzzzzzzz_ACPrecompMarker"] == "1"
+                 && m.parameters["DO NOT MODIFY"] == "THESE PARAMS"
+                 && m.eventCuePoint === false;
+               ok ? 77 : 0"#,
+        );
+    });
+    let ec = eval(&s, 0.0);
+    assert!(ec.errors.is_empty(), "{:?}", ec.errors);
+    assert_eq!(ec.layers[0].transform.opacity, 77.0);
+}
+
 fn rect_path() -> Value {
     Value::Bezier(
         bae_model::BezierPath {
