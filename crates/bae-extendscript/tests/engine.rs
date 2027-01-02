@@ -1873,3 +1873,33 @@ fn a_script_of_our_own_is_read_by_the_standard() {
         assert_eq!(bae_extendscript::read_otherwise(&marked), []);
     }
 }
+
+#[test]
+fn host_code_ignores_script_polyfills_on_builtin_prototypes() {
+    let mut e = Engine::new();
+    // Many ExtendScript ES3 libraries install a 1-arg Array.prototype.map shim
+    // that omits the index parameter, which would break host layout code.
+    e.run(
+        "Array.prototype.map = function (fn) {\n\
+           var out = [];\n\
+           for (var i = 0; i < this.length; i++) out.push(fn(this[i]));\n\
+           return out;\n\
+         };",
+        "shim.jsx",
+    )
+    .unwrap();
+    let user = e
+        .run(
+            "return [10, 20].map(function (v, i) { return v + ':' + i; }).join(',');",
+            "user.jsx",
+        )
+        .unwrap();
+    assert_eq!(e.display(&user), "10:undefined,20:undefined");
+    let host = e
+        .run_host(
+            "return [10, 20].map(function (v, i) { return v + ':' + i; }).join(',');",
+            "host.js",
+        )
+        .unwrap();
+    assert_eq!(e.display(&host), "10:0,20:1");
+}
